@@ -82,7 +82,7 @@ local CONFIG = {
     Bars = {
         Left   = 5.00,        -- jarak dari kiri layar
         Bottom = 1.8,         -- jarak dari bawah layar
-        Width  = 25.3,        -- lebar total (HP + armor + kotak suara)
+        Width  = 25.3,        -- lebar total semua bar + kotak (dipakai kalau AlignMinimap = false)
         Height = 2.5,         -- tinggi bar
         -- true = lebar bar disamakan dengan lebar minimap (dan tepi kiri sejajar minimap). Posisi vertikal tetap
         -- di bawah, memakai jarak Bottom dari tepi bawah minimap (ikut safe zone & rasio layar).
@@ -557,27 +557,32 @@ local function drawBars(hpPct, armorPct, breathPct, alcPct, breathIcon, hungerPc
         t = mB - VY(B.Bottom) - H
     end
     local sq = VX(B.Height)       -- sisi kotak: lebar (x) = tinggi (y) di layar -> persegi
-    local gap = VX(0.5)
+    local gap = VX(0.4)
+    local bw = VX(0.7)            -- lebar titik suara
 
-    drawBigBar(l0,              t, W * 0.25, H, hpPct,    241, 30, 40, "heart")
-    drawBigBar(l0 + W * 0.26,   t, W * 0.25, H, armorPct, 16, 17, 17,  "shield")
-
+    -- SEMUA elemen harus muat di dalam W (lebar minimap): lebar bar = sisa ruang dibagi rata
+    local nBar = hungerPct and 4 or 2
+    local barW = (W - 2 * sq - bw - (nBar + 2) * gap) / nBar
+    local x = l0
+    local function bar(pct, r, g, b, icon)
+        drawBigBar(x, t, barW, H, pct, r, g, b, icon)
+        x = x + barW + gap
+    end
+    bar(hpPct,    241, 30, 40, "heart")
+    bar(armorPct, 16, 17, 17,  "shield")
     -- lapar dan haus (status.lua) di samping armor; hanya tampil di sesi Roleplay
-    local extra = 0
     if hungerPct then
-        drawBigBar(l0 + W * 0.52, t, W * 0.25, H, hungerPct, 245, 150, 35, "food")
-        drawBigBar(l0 + W * 0.78, t, W * 0.25, H, thirstPct, 30, 110, 230, "drink")
-        extra = W * 0.52
+        bar(hungerPct, 245, 150, 35, "food")
+        bar(thirstPct, 30, 110, 230, "drink")
     end
 
-    local xs = l0 + W * 0.26 + W * 0.25 + W * 0.01 + extra
+    local xs = x
     drawSquareBar(xs,            t, sq, H, breathPct, 60, 170, 255, breathIcon or "oxygen")
     drawSquareBar(xs + sq + gap, t, sq, H, alcPct,    170, 80, 220, "glass")
 
     -- kotak suara (titik tiga) di kanan kotak alkohol
-    local vx = xs + (sq + gap) * 2 + W * 0.005
+    local vx = xs + (sq + gap) * 2         -- tepi kanannya = tepi kanan minimap
     local bs = VY(0.7)
-    local bw = VX(0.7)
     local talking = now() < talkUntil
     local slots = {
         { 1, t + H - bs },     -- type 1: bawah
@@ -588,7 +593,7 @@ local function drawBars(hpPct, armorPct, breathPct, alcPct, breathIcon, hungerPc
         local typ, y = slots[i][1], slots[i][2]
         if typ <= CONFIG.VoiceBlocks then
             if talking then
-                rectLT(vx - bw * 0.4, y - bs * 0.4, bw * 1.8, bs * 1.8, 8, 175, 64, 70)   -- glow
+                rectLT(vx - bw * 0.4, y - bs * 0.4, bw * 1.4, bs * 1.8, 8, 175, 64, 70)   -- glow (tidak melewati tepi kanan)
                 rectLT(vx, y, bw, bs, 8, 175, 64, 255)                                    -- #08af40
             else
                 rectLT(vx, y, bw, bs, 255, 255, 255, 255)
