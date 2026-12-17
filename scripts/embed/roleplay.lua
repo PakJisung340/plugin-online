@@ -48,8 +48,16 @@ function ROLEPLAY.ping() return pingMs end
 function ROLEPLAY.mulai() return mulaiMain end
 function ROLEPLAY.temanJeda() return remote ~= nil and lastRecv ~= nil and (GetGameTimer() - lastRecv) > FREEZE_MS end
 function ROLEPLAY.teman() return remote end
-function ROLEPLAY.kirim(cmd) if aktif then native.udp_send(MAGIC .. "C" .. idPemain .. " " .. cmd) end end
-function ROLEPLAY.kick() if aktif then native.udp_send(MAGIC .. "X" .. idPemain) end end
+-- kirim perintah admin ke satu pemain (target = ID) atau ke semua pemain lain (kirim / target "*")
+function ROLEPLAY.kirimKe(target, cmd) if aktif then native.udp_send(MAGIC .. "C" .. idPemain .. " " .. target .. " " .. cmd) end end
+function ROLEPLAY.kirim(cmd) ROLEPLAY.kirimKe("*", cmd) end
+function ROLEPLAY.kick(target) if aktif then native.udp_send(MAGIC .. "X" .. idPemain .. (target and (" " .. target) or "")) end end
+
+-- daftar pemain online (khusus admin): { {id=, nama=, x=, y=, z=}, ... }, diisi balasan relay
+local daftarPemain, versiDaftar = {}, 0
+function ROLEPLAY.daftar() return daftarPemain end
+function ROLEPLAY.versiDaftar() return versiDaftar end
+function ROLEPLAY.mintaDaftar() if aktif and idPemain then native.udp_send(MAGIC .. "P" .. idPemain) end end
 
 local function exists(e) return e ~= nil and e ~= 0 and N.DOES_ENTITY_EXIST(e) end
 
@@ -135,12 +143,22 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
     if jenis == MAGIC .. "A" then ROLEPLAY.admin = d:sub(8, 8) == "1" end      -- dari server.cfg
     if jenis == MAGIC .. "Q" then dikick = true end
+    if jenis == MAGIC .. "P" then
+      local baru = {}
+      for baris in d:sub(8):gmatch("[^\n]+") do
+        local id, nama, x, y, z = baris:match("^(%x+)|([^|]*)|(%-?[%d%.]+)|(%-?[%d%.]+)|(%-?[%d%.]+)$")
+        if id and tonumber(x) and tonumber(y) and tonumber(z) then
+          baru[#baru + 1] = { id = id, nama = nama ~= "" and nama or "Warga", x = tonumber(x), y = tonumber(y), z = tonumber(z) }
+        end
+      end
+      daftarPemain, versiDaftar = baru, versiDaftar + 1
+    end
     if jenis == MAGIC .. "C" and ROLEPLAY.perintah then ROLEPLAY.perintah(d:sub(8)) end
     if jenis == MAGIC .. "J" and JOB and JOB.pesan then JOB.pesan(d:sub(8)) end
     if #d == SIZE and d:sub(1, 7) == MAGIC .. "S" then
