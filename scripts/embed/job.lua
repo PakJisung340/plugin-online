@@ -2,7 +2,8 @@
 --   1 Polisi   2 Mechanic   3 Medis   4 Taxi   5 Pedagang
 --
 -- Cara pakai di game (tombol PS4):
---   * Job Center (ikon di peta): berdiri di lingkaran, tekan SEGITIGA, pilih job.
+--   * Semua job WHITELIST: didapat dari admin (menu jisung_admin > Player List > Atur job) atau direkrut oleh
+--     pemain yang sudah ada di job itu (L1 + SEGITIGA dekat teman > "Rekrut teman"). Job Center hanya untuk berhenti kerja.
 --   * Markas job (ikon di peta): berdiri di lingkaran, tekan SEGITIGA: duty ON/OFF, ambil kendaraan/perlengkapan.
 --   * L1 + SEGITIGA di mana saja: menu job (info, berhenti kerja).
 --   * Di lapangan, SEGITIGA dekat teman / kendaraan = aksi job (menolong, borgol, jual, servis).
@@ -248,6 +249,18 @@ local function ambilJob(id)
   lapor(j and ("kamu sekarang " .. j.nama .. "\nmarkas ditandai di peta") or "kamu sekarang pengangguran")
 end
 
+function JOB.jumlah() return #JOBS end
+function JOB.namaJob(id) return JOBS[id] and JOBS[id].nama or "?" end
+
+-- dipanggil jisung_admin.lua: admin menetapkan job (0 = pengangguran)
+function JOB.setJob(id, dariAdmin)
+  id = math.tointeger(tonumber(id))
+  if id == nil or (id ~= 0 and not JOBS[id]) then return false end
+  ambilJob(id)
+  if dariAdmin then lapor("job ditetapkan admin") end
+  return true
+end
+
 local function beriSenjataPolisi()
   for _, w in ipairs(SENJATA_POLISI) do
     N.GIVE_WEAPON_TO_PED(me(), native.joaat(w), 120, false, false)
@@ -259,11 +272,13 @@ local function menuJobCenter()
   local item = {}
   for _, j in ipairs(JOBS) do
     local tanda = state.job == j.id and "  (job-mu)" or ""
-    item[#item + 1] = { j.nama .. "  gaji " .. rupiah(j.gaji) .. tanda, function() ambilJob(j.id) end }
+    item[#item + 1] = { j.nama .. "  gaji " .. rupiah(j.gaji) .. tanda, function()
+      lapor(j.nama .. " itu whitelist.\nminta admin menetapkannya,\natau direkrut anggota " .. j.nama)
+    end }
   end
-  item[#item + 1] = { "Jadi pengangguran", function() ambilJob(0) end }
+  if state.job > 0 then item[#item + 1] = { "Berhenti kerja", function() ambilJob(0) end } end
   item[#item + 1] = { "Tutup", function() end }
-  bukaMenu("JOB CENTER", item)
+  bukaMenu("JOB CENTER (WHITELIST)", item)
 end
 
 local function menuMarkas()
@@ -294,7 +309,17 @@ local function menuUmum()
   item[#item + 1] = { "Job: " .. (j and j.nama or "pengangguran") .. (state.duty and " (duty)" or ""), function()
     lapor("job: " .. (j and j.nama or "pengangguran") .. "\nuang: " .. rupiah(state.uang))
   end }
-  if j then item[#item + 1] = { "Berhenti kerja", function() ambilJob(0) end } end
+  if j then
+    item[#item + 1] = { "Rekrut teman jadi " .. j.nama, function()
+      local r = ROLEPLAY.teman()
+      if not r then lapor("teman belum ada"); return end
+      local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+      if jarak(x, y, z, r.x, r.y, r.z) > 6.0 then lapor("dekati temanmu dulu"); return end
+      ROLEPLAY.kirimJob("rekrut " .. j.id)
+      lapor("tawaran rekrut dikirim")
+    end }
+    item[#item + 1] = { "Berhenti kerja", function() ambilJob(0) end }
+  end
   item[#item + 1] = { "Tutup", function() end }
   bukaMenu("MENU JOB", item)
 end
@@ -379,7 +404,19 @@ function JOB.pesan(isi)
     end
   elseif cmd == "jual" then
     local b = cariBarang(t[2])
-    if b and not tawaran then tawaran = { barang = b, at = GetGameTimer() } end
+    if b and not tawaran then tawaran = { jenis = "barang", barang = b, at = GetGameTimer() } end
+  elseif cmd == "rekrut" then
+    local id = angka(t[2], 99)
+    local j = id and JOBS[id]
+    if j then
+      if state.job == id then kabarkan("rekrut_tolak 1")
+      elseif tawaran then kabarkan("rekrut_tolak 2")
+      else tawaran = { jenis = "rekrut", job = j, at = GetGameTimer() } end
+    end
+  elseif cmd == "rekrut_ok" then
+    lapor("temanmu menerima rekrutan")
+  elseif cmd == "rekrut_tolak" then
+    lapor(t[2] == "1" and "temanmu sudah di job itu" or t[2] == "2" and "temanmu sedang sibuk" or "rekrutan ditolak")
   elseif cmd == "terima" then
     local b = cariBarang(t[2])
     if b then JOB.tambahUang(b.harga); lapor("terjual: " .. b.nama .. "\n+" .. rupiah(b.harga)) end
@@ -492,8 +529,13 @@ end
 
 ---------------------------------------------------------------- tawaran pedagang (sisi pembeli)
 local function jawabTawaran(terima)
-  local b = tawaran.barang
+  local tw = tawaran
   tawaran = nil
+  if tw.jenis == "rekrut" then
+    if terima then ambilJob(tw.job.id); kabarkan("rekrut_ok") else kabarkan("rekrut_tolak 0") end
+    return
+  end
+  local b = tw.barang
   if not terima then kabarkan("tolak " .. b.kode); return end
   if state.uang < b.harga then
     lapor("uang tidak cukup")
@@ -576,10 +618,17 @@ CreateThread(function()
         jalankanMenu()
       elseif tawaran then
         N.DISABLE_CONTROL_ACTION(0, 22, true)
-        local b = tawaran.barang
+        local judul, tombol
+        if tawaran.jenis == "rekrut" then
+          judul = "Direkrut jadi " .. tawaran.job.nama .. (state.job > 0 and " (ganti job)" or "")
+          tombol = "X terima     O tolak"
+        else
+          judul = "Pedagang: " .. tawaran.barang.nama .. " " .. rupiah(tawaran.barang.harga)
+          tombol = "X beli     O tolak"
+        end
         N.DRAW_RECT(0.5, 0.86, 0.4, 0.09, 0, 0, 0, 200)
-        teks("Pedagang: " .. b.nama .. " " .. rupiah(b.harga), 0.5, 0.825, 0.45, 255)
-        teks("X beli     O tolak", 0.5, 0.86, 0.4, 220)
+        teks(judul, 0.5, 0.825, 0.45, 255)
+        teks(tombol, 0.5, 0.86, 0.4, 220)
         if tekan(201) then jawabTawaran(true)
         elseif tekan(202) then jawabTawaran(false)
         elseif GetGameTimer() - tawaran.at > TAWARAN_MS then jawabTawaran(false) end
