@@ -416,6 +416,37 @@ local function unlockShops()
   end
 end
 
+-- Trackpad ditahan = push-to-talk (native.ptt, dibaca langsung dari pad oleh mic.c). Selama ditahan dan 0,6 detik
+-- sesudahnya, interaction menu dijaga ketat: skripnya dimatikan TIAP FRAME (biasanya tiap 100 ms), kontrolnya
+-- dimatikan, dan kalau menu tetap sempat terbuka (menu pause yang tadinya tidak aktif) langsung ditutup.
+local pttAktif, pttSampai, pauseAwal, pttLog = false, 0, false, false
+local function ya(v) return v == true or (type(v) == "number" and v ~= 0) end
+
+local function penjagaTrackpad()
+  local t = GetGameTimer()
+  local tekan = native.ptt and native.ptt() and true or false
+  if tekan then
+    if not pttAktif then pauseAwal = ya(N.IS_PAUSE_MENU_ACTIVE()); pttLog = false end
+    pttAktif, pttSampai = true, t + 600
+  elseif pttAktif and t > pttSampai then
+    pttAktif = false
+  end
+  if not pttAktif then return end
+  for _, name in ipairs(SCRIPT_INTERAKSI) do N.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME(name) end
+  for g = 0, 2 do
+    N.DISABLE_CONTROL_ACTION(g, 244, true)
+    N.DISABLE_CONTROL_ACTION(g, 217, true)
+    N.DISABLE_CONTROL_ACTION(g, 218, true)
+  end
+  if not pauseAwal and ya(N.IS_PAUSE_MENU_ACTIVE()) then
+    if not pttLog then
+      pttLog = true
+      log("roleplay: menu terbuka saat trackpad ditahan (versi " .. tostring(N.GET_CURRENT_FRONTEND_MENU_VERSION()) .. "), ditutup")
+    end
+    N.SET_FRONTEND_ACTIVE(false)
+  end
+end
+
 local function disableStory()
   CreateThread(function() while aktif do unlockShops(); Wait(500) end end)
   CreateThread(function()                  -- misi, tidur/save di rumah, autosave
@@ -447,6 +478,7 @@ local function disableStory()
         N.DISABLE_CONTROL_ACTION(g, 217, true)
         N.DISABLE_CONTROL_ACTION(g, 218, true)
       end
+      penjagaTrackpad()
       Wait(0)
     end
   end)
@@ -534,13 +566,22 @@ local function decodeSkin(d)
 end
 
 ---------------------------------------------------------------- database pemain di PC
--- ID dibuat sekali per PS4; relay.py memakainya sebagai kunci di players.json
+-- ID dibuat SEKALI per PS4 lalu tidak pernah berubah; relay.py memakainya sebagai kunci di players.json.
+-- Disimpan di DUA tempat (folder Roleplay dan folder cinema). Selama salah satu masih ada, ID yang sama
+-- dipakai dan file yang hilang ditulis ulang. ID baru dibuat hanya kalau kedua file memang tidak ada.
+local function idSah(x) return type(x) == "string" and #x == 16 and x:match("^%x+$") ~= nil end
+
 local function playerId()
-  local id = native.readfile("mabar_id")
-  if id and id:match("^%x+$") and #id == 16 then return id end
-  math.randomseed(math.random(1, 1000000000) + GetGameTimer())
-  id = string.format("%08x%08x", math.random(0, 0x7FFFFFFF), math.random(0, 0x7FFFFFFF))
-  native.writefile("mabar_id", id)
+  local a = native.readfile("mabar_id")          -- /data/GoldHEN/Roleplay/mabar_id.txt (file asli, jangan diganti nama)
+  local b = native.readfile("id_cadangan")       -- /data/GoldHEN/scripthook/cinema/id_cadangan.txt
+  local id = idSah(a) and a or (idSah(b) and b or nil)
+  if not id then
+    math.randomseed(math.random(1, 1000000000) + GetGameTimer())
+    id = string.format("%08x%08x", math.random(0, 0x7FFFFFFF), math.random(0, 0x7FFFFFFF))
+    log("roleplay: ID pemain baru dibuat " .. id)
+  end
+  if a ~= id and not native.writefile("mabar_id", id) then log("roleplay: gagal menulis mabar_id") end
+  if b ~= id and not native.writefile("id_cadangan", id) then log("roleplay: gagal menulis id_cadangan") end
   return id
 end
 
