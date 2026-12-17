@@ -1,0 +1,163 @@
+/*
+ * Uji mikrofon (headset di stik) dengan push-to-talk di trackpad sisi kanan. BELUM diuji di console.
+ * Suara hanya dibaca selama tombol ditahan, tidak disimpan dan tidak dikirim.
+ *
+ * libScePad, libSceAudioIn, libSceUserService dimuat saat jalan (bukan ditautkan), supaya
+ * kegagalan di sini tidak membuat seluruh plugin gagal dimuat.
+ */
+#include "mic.h"
+#include "platform.h"
+
+#include <stdint.h>
+#include <stdio.h>
+
+extern int shv_load_module(const char *path, size_t argc, const void *argv, uint32_t flags, const void *opt, int *res)
+    __asm__("sceKernelLoadStartModule");
+extern int shv_dlsym(int handle, const char *symbol, void **out) __asm__("sceKernelDlsym");
+extern const char *shv_sandbox_word(void) __asm__("sceKernelGetFsSandboxRandomWord");
+
+#define PAD_TOUCH_BUTTON 0x100000u
+#define TOUCH_TENGAH     960      /* lebar trackpad 0..1919 */
+#define AUDIO_TYPE_VOICE 0
+#define AUDIO_S16_MONO   0
+#define BLOK             256      /* sampel per baca: 16 ms pada 16 kHz */
+
+/* Tata letak OrbisPadData (OpenOrbis, orbis/_types/pad.h). */
+typedef struct { uint16_t x, y; uint8_t finger, pad[3]; } pad_touch;
+typedef struct {
+    uint32_t buttons;
+    uint8_t  lx, ly, rx, ry, l2, r2;
+    uint16_t padding;
+    float    orientation[4], acceleration[3], angular[3];
+    uint8_t  fingers, pad1[3];
+    uint32_t pad2;
+    pad_touch touch[2];
+    uint8_t  sisa[128];           /* field lain; dilebihkan supaya aman */
+} pad_data;
+
+static int (*p_user)(int32_t *);
+static int (*p_pad_handle)(int32_t, uint32_t, uint32_t);
+static int (*p_pad_read)(int32_t, pad_data *);
+static int (*p_in_open)(int32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+static int (*p_in_input)(int32_t, void *);
+static int (*p_in_close)(int32_t);
+static int (*p_in_silent)(int32_t);
+
+static volatile int g_ptt, g_stop;
+
+int  mic_ptt(void)  { return g_ptt; }
+void mic_stop(void) { g_stop = 1; g_ptt = 0; plat_sleep_ms(100); }
+
+static void catat(const char *apa, int nilai)
+{
+    char line[160];
+    snprintf(line, sizeof line, "mabar mic: %s (0x%08X)", apa, (unsigned)nilai);
+    plat_mabarlog(line);
+}
+
+static int muat(const char *nama)
+{
+    char path[160];
+    const char *word = shv_sandbox_word();
+    int h = -1;
+    if (word) {
+        snprintf(path, sizeof path, "/%s/common/lib/%s", word, nama);
+        h = shv_load_module(path, 0, NULL, 0, NULL, NULL);
+    }
+    if (h < 0) {
+        snprintf(path, sizeof path, "/system/common/lib/%s", nama);
+        h = shv_load_module(path, 0, NULL, 0, NULL, NULL);
+    }
+    if (h < 0) catat(nama, h);
+    return h;
+}
+
+static int ambil(int h, const char *nama, void *out)
+{
+    void *p = NULL;
+    int r = shv_dlsym(h, nama, &p);
+    if (r != 0 || !p) { catat(nama, r); return -1; }
+    *(void **)out = p;
+    return 0;
+}
+
+static int siapkan(void)
+{
+    int user = muat("libSceUserService.sprx"), pad = muat("libScePad.sprx"), in = muat("libSceAudioIn.sprx");
+    if (user < 0 || pad < 0 || in < 0) return -1;
+    if (ambil(user, "sceUserServiceGetInitialUser", &p_user) || ambil(pad, "scePadGetHandle", &p_pad_handle) ||
+        ambil(pad, "scePadReadState", &p_pad_read) || ambil(in, "sceAudioInOpen", &p_in_open) ||
+        ambil(in, "sceAudioInInput", &p_in_input) || ambil(in, "sceAudioInClose", &p_in_close))
+        return -1;
+    ambil(in, "sceAudioInGetSilentState", &p_in_silent);   /* hanya untuk diagnosis */
+    return 0;
+}
+
+static int ditekan(const pad_data *d)
+{
+    if (!(d->buttons & PAD_TOUCH_BUTTON)) return 0;
+    for (int i = 0; i < d->fingers && i < 2; i++)
+        if (d->touch[i].x >= TOUCH_TENGAH) return 1;
+    return 0;
+}
+
+static void *mic_thread(void *arg)
+{
+    static int16_t buf[BLOK * 2];
+    static pad_data d;
+    int32_t user = -1;
+    int pad = -1, mic = -1, puncak = 0, blok = 0, gagal = 0, notif = 0;
+    (void)arg;
+
+    if (siapkan() != 0) { plat_mabarlog("mabar mic: library tidak bisa dimuat, uji mic dibatalkan"); return NULL; }
+    plat_mabarlog("mabar mic: siap, tahan klik trackpad kanan untuk bicara");
+
+    while (!g_stop) {
+        if (pad < 0) {
+            if (p_user(&user) == 0) pad = p_pad_handle(user, 0, 0);
+            if (pad < 0) { plat_sleep_ms(1000); continue; }
+        }
+        int tekan = p_pad_read(pad, &d) == 0 && ditekan(&d);
+
+        if (tekan && !g_ptt) {                       /* mulai bicara */
+            puncak = blok = gagal = 0;
+            if (mic < 0) {
+                mic = p_in_open(user, AUDIO_TYPE_VOICE, 0, BLOK, 16000, AUDIO_S16_MONO);
+                catat(mic < 0 ? "gagal membuka mic" : "mic terbuka", mic);
+            }
+            if (mic >= 0 && p_in_silent) catat("status senyap, 0 = normal", p_in_silent(mic));
+        }
+        if (tekan && mic >= 0) {
+            int r = p_in_input(mic, buf);            /* menunggu sampai satu blok terisi */
+            if (r < 0) { if (!gagal++) catat("gagal membaca mic", r); plat_sleep_ms(20); }
+            else {
+                blok++;
+                for (int i = 0; i < BLOK; i++) {
+                    int v = buf[i] < 0 ? -(int)buf[i] : buf[i];
+                    if (v > puncak) puncak = v;
+                }
+            }
+        }
+        if (!tekan && g_ptt) {                       /* selesai bicara */
+            char line[128];
+            int persen = puncak * 100 / 32768;
+            snprintf(line, sizeof line, "mabar mic: selesai, %d blok, puncak suara %d%%", blok, persen);
+            plat_mabarlog(line);
+            if (notif < 10) {
+                notif++;
+                snprintf(line, sizeof line, blok ? "Mic: puncak suara %d%%" : "Mic gagal, lihat mabar.log", persen);
+                plat_notify(line);
+            }
+            if (mic >= 0 && (gagal || !blok)) { p_in_close(mic); mic = -1; }   /* buka ulang lain kali */
+        }
+        g_ptt = tekan;
+        if (!tekan) plat_sleep_ms(20);
+    }
+    if (mic >= 0) p_in_close(mic);
+    return NULL;
+}
+
+void mic_start(void)
+{
+    if (plat_start_thread(mic_thread, NULL) != 0) plat_mabarlog("mabar mic: thread gagal dibuat");
+}
