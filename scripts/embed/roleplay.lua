@@ -845,6 +845,21 @@ local function keStoryMode()
   end
 end
 
+---------------------------------------------------------------- alamat server
+-- Dibaca dari /data/GoldHEN/Roleplay/mabar_server.txt (isi: satu alamat IPv4), jadi ganti IP tidak perlu build ulang.
+-- File tidak ada atau isinya salah -> pakai SERVER_IP di atas.
+local function alamatServer()
+  local isi = native.readfile("mabar_server")
+  local ip = isi and isi:match("%d+%.%d+%.%d+%.%d+")
+  if ip then
+    for angka in ip:gmatch("%d+") do
+      if tonumber(angka) > 255 then return SERVER_IP end
+    end
+    return ip
+  end
+  return SERVER_IP
+end
+
 ---------------------------------------------------------------- utama
 CreateThread(function()
   log("roleplay: script jalan")
@@ -855,7 +870,9 @@ CreateThread(function()
     native.notify("roleplay: PRX terlarang terdeteksi\n" .. kena .. "\nRoleplay ditolak, kamu di story mode")
     return
   end
-  local ok, err = native.udp_open(SERVER_IP, PORT)
+  local ip = alamatServer()
+  log("roleplay: server " .. ip .. ":" .. PORT)
+  local ok, err = native.udp_open(ip, PORT)
   if not ok then native.notify("roleplay: socket gagal\n" .. tostring(err)); return end
   native.notify("roleplay: menghubungi server...")
   local id = ambilId()
