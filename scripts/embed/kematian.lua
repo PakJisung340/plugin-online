@@ -1,15 +1,18 @@
 -- kematian.lua: sistem sekarat -> koma -> rumah sakit untuk mode Roleplay.
---   1. HP habis: pemain tidak benar-benar mati. Dia jatuh (ragdoll), lalu berbaring dengan animasi mati,
---      dan hitung mundur "koma dalam N detik" tampil di layar.
+--   1. HP habis: pemain tidak benar-benar mati. Dia jatuh (ragdoll), lalu berbaring dengan animasi mati.
+--      Layar blur, bar darah KOSONG (tidak setengah), dan tertulis "Menunggu medis datang" dengan hitung
+--      mundur "koma dalam N detik". Sekarat = menunggu job medis; sistem job-nya menyusul (lihat KEMATIAN.tolong).
 --   2. Hitungan habis: koma. Layar menghitam, pemain dipindah ke rumah sakit terdekat dengan HP penuh
 --      (lapar dan haus juga diisi penuh), lalu layar terbuka dalam keadaan agak gelap dan perlahan terang.
 -- Aktif hanya selama Roleplay. Server mati / di-kick: semua dibersihkan dan tidak ada yang tersisa.
 
 local N = Native
 
-local SEKARAT_DETIK = 60      -- lama hitung mundur sebelum koma
+local SEKARAT_DETIK = 60      -- lama menunggu medis sebelum koma
+local BLUR_MS       = 1000    -- lama layar menjadi blur saat mulai sekarat
 local RAGDOLL_MS    = 2500    -- lama jatuh sebelum berbaring
 local AMBANG_HP     = 101     -- HP segini atau kurang dianggap mati (HP pemain: 100 = mati)
+local HP_SEKARAT    = 101     -- HP ditahan di sini selama sekarat (satu angka di atas mati = bar kosong)
 local GELAP_ALPHA   = 170     -- gelapnya layar saat bangun di rumah sakit (0 terang .. 255 hitam penuh)
 local GELAP_MS      = 9000    -- lama layar gelap itu menghilang pelan-pelan
 local DICT, ANIM    = "dead", "dead_a"
@@ -23,7 +26,16 @@ local RUMAH_SAKIT = {
   { nama = "Paleto Bay Medical",         x = -247.8,  y =  6331.2, z = 32.4,  h = 220.0 },
 }
 
-KEMATIAN = { sekarat = false }     -- dibaca roleplay.lua supaya posisi tidak disimpan saat sekarat
+KEMATIAN = { sekarat = false }     -- dibaca roleplay.lua (posisi tidak disimpan) dan hud.lua (bar darah dikosongkan)
+local ditolong = false
+
+-- Dipanggil sistem job medis nanti kalau medis sudah sampai dan menolong pemain: dia bangun di tempat.
+-- Belum ada yang memanggilnya. Mengembalikan true kalau pemain memang sedang sekarat.
+function KEMATIAN.tolong()
+  if not KEMATIAN.sekarat then return false end
+  ditolong = true
+  return true
+end
 
 local function ya(v) return v == true or (type(v) == "number" and v ~= 0) end
 local function me() return N.PLAYER_PED_ID() end
@@ -57,11 +69,10 @@ CreateThread(function()
   while true do
     if aktif() then
       if KEMATIAN.sekarat then
-        local maju = 1.0 - math.max(0, sisaDetik) / SEKARAT_DETIK
-        N.DRAW_RECT(0.5, 0.5, 1.0, 1.0, 0, 0, 0, math.floor(40 + 110 * maju))
-        teks("KAMU SEKARAT", 0.5, 0.74, 0.9, 220, 30, 30)
+        teks("KAMU SEKARAT", 0.5, 0.72, 0.9, 220, 30, 30)
+        teks("Menunggu medis datang", 0.5, 0.795, 0.55, 235, 235, 235)
         local s = math.max(0, math.ceil(sisaDetik))
-        teks(string.format("Koma dalam %d:%02d", s // 60, s % 60), 0.5, 0.815, 0.6, 235, 235, 235)
+        teks(string.format("Koma dalam %d:%02d", s // 60, s % 60), 0.5, 0.845, 0.45, 200, 200, 200)
       end
       if gelapMulai > 0 then
         local t = (GetGameTimer() - gelapMulai) / GELAP_MS
@@ -82,6 +93,8 @@ CreateThread(function()
 end)
 
 local function bersihkan(ped)
+  N.TRIGGER_SCREENBLUR_FADE_OUT(500)
+  N.SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER(N.PLAYER_ID(), 1.0)
   N.SET_ENTITY_INVINCIBLE(ped, false)
   N.SET_PLAYER_INVINCIBLE(N.PLAYER_ID(), false)
   N.FREEZE_ENTITY_POSITION(ped, false)
@@ -90,6 +103,7 @@ local function bersihkan(ped)
 end
 
 local function koma()
+  N.TRIGGER_SCREENBLUR_FADE_OUT(1500)
   N.DO_SCREEN_FADE_OUT(1500)
   local t = GetGameTimer()
   while not ya(N.IS_SCREEN_FADED_OUT()) and GetGameTimer() - t < 3000 do Wait(0) end
@@ -132,7 +146,10 @@ local function sekarat()
   KEMATIAN.sekarat = true
   N.SET_ENTITY_INVINCIBLE(ped, true)
   N.SET_PLAYER_INVINCIBLE(N.PLAYER_ID(), true)
-  N.SET_ENTITY_HEALTH(ped, 110)
+  N.SET_ENTITY_HEALTH(ped, HP_SEKARAT)
+  N.SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER(N.PLAYER_ID(), 0.0)   -- darah tidak mengisi sendiri
+  N.TRIGGER_SCREENBLUR_FADE_IN(BLUR_MS)
+  ditolong = false
   if ya(N.IS_PED_IN_ANY_VEHICLE(ped, false)) then
     N.TASK_LEAVE_VEHICLE(ped, N.GET_VEHICLE_PED_IS_IN(ped, false), 16)
     Wait(700)
@@ -146,15 +163,17 @@ local function sekarat()
   while aktif() do
     local now = GetGameTimer()
     sisaDetik = SEKARAT_DETIK - (now - mulai) / 1000.0
-    if sisaDetik <= 0 then break end
+    if sisaDetik <= 0 or ditolong then break end
     ped = me()
     N.DISABLE_ALL_CONTROL_ACTIONS(0)
     N.ENABLE_CONTROL_ACTION(0, 1, true)                  -- kamera tetap bisa diputar
     N.ENABLE_CONTROL_ACTION(0, 2, true)
-    if now > ragdollSampai and now - cekAnim > 400 then
-      cekAnim = now
+    if now - cekAnim > 200 then
       local hp = N.GET_ENTITY_HEALTH(ped)
-      if type(hp) == "number" and hp < 105 then N.SET_ENTITY_HEALTH(ped, 110) end
+      if type(hp) == "number" and hp ~= HP_SEKARAT then N.SET_ENTITY_HEALTH(ped, HP_SEKARAT) end   -- bar tetap kosong
+    end
+    if now > ragdollSampai and now - cekAnim > 200 then
+      cekAnim = now
       if not ya(N.IS_PED_RAGDOLL(ped)) and not ya(N.IS_ENTITY_PLAYING_ANIM(ped, DICT, ANIM, 3)) then
         N.REQUEST_ANIM_DICT(DICT)
         if ya(N.HAS_ANIM_DICT_LOADED(DICT)) then
@@ -165,6 +184,14 @@ local function sekarat()
     Wait(0)
   end
   if not aktif() then bersihkan(me()); return end        -- server mati / kick: tidak ada koma, bersihkan saja
+  if ditolong then                                       -- medis sampai: bangun di tempat, tanpa koma
+    ped = me()
+    N.CLEAR_PED_TASKS_IMMEDIATELY(ped)
+    bersihkan(ped)
+    N.SET_ENTITY_HEALTH(ped, 100 + math.floor((N.GET_ENTITY_MAX_HEALTH(ped) - 100) / 2))
+    log("kematian: ditolong medis")
+    return
+  end
   koma()
 end
 
