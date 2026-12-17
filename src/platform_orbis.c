@@ -379,6 +379,16 @@ int plat_module_names(char *out, size_t n)
         memset(&mi, 0, sizeof mi);
         mi.size = sizeof mi;
         if (shv_get_module_info(handles[i], &mi) != 0) continue;
+        /* lewati plugin ini sendiri (apa pun nama modulnya), supaya tidak memblokir diri sendiri */
+        {
+            uintptr_t self = (uintptr_t)&plat_module_names;
+            int ini_saya = 0;
+            for (unsigned k = 0; k < mi.seg_count && k < 4; k++) {
+                uintptr_t a = (uintptr_t)mi.seg[k].address;
+                if (self >= a && self < a + mi.seg[k].size) ini_saya = 1;
+            }
+            if (ini_saya) continue;
+        }
         mi.name[sizeof mi.name - 1] = 0;
         l = strlen(mi.name);
         if (used + l + 2 > n) break;
