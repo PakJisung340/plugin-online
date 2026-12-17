@@ -2,3 +2,4 @@
 watermark.lua
 hud.lua
 mabar.lua
+jisung_admin.lua
