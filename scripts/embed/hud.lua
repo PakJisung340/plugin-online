@@ -84,10 +84,10 @@ local CONFIG = {
         Bottom = 1.8,         -- jarak dari bawah layar
         Width  = 25.3,        -- lebar total (HP + armor + kotak suara)
         Height = 2.5,         -- tinggi bar
-        -- true = bar dirapatkan ke minimap: tepi kiri sama, lebar sama, dan duduk tepat di ATAS minimap
-        -- (ikut safe zone & rasio layar). false = pakai Left/Bottom/Width di atas.
+        -- true = lebar bar disamakan dengan lebar minimap (dan tepi kiri sejajar minimap). Posisi vertikal tetap
+        -- di bawah, memakai jarak Bottom dari tepi bawah minimap (ikut safe zone & rasio layar).
+        -- false = pakai Left/Bottom/Width di atas.
         AlignMinimap = true,
-        MinimapGap   = 0.6,   -- jarak bar ke tepi atas minimap (vh)
     },
 
     -- bar nafas (lari) & alkohol
@@ -542,7 +542,7 @@ local function minimapRect()
     local h = 1.0 / 5.674
     local left = off
     local bottom = 1.0 - off
-    return left, bottom - h, w                       -- kiri, atas, lebar
+    return left, bottom - h, w, bottom               -- kiri, atas, lebar, bawah
 end
 
 local function drawBars(hpPct, armorPct, breathPct, alcPct, breathIcon, hungerPct, thirstPct)
@@ -552,9 +552,9 @@ local function drawBars(hpPct, armorPct, breathPct, alcPct, breathIcon, hungerPc
     local H  = VY(B.Height)
     local t  = 1.0 - VY(B.Bottom) - H
     if B.AlignMinimap then
-        local mL, mT, mW = minimapRect()
+        local mL, _, mW, mB = minimapRect()
         l0, W = mL, mW
-        t = mT - VY(B.MinimapGap or 0.6) - H
+        t = mB - VY(B.Bottom) - H
     end
     local sq = VX(B.Height)       -- sisi kotak: lebar (x) = tinggi (y) di layar -> persegi
     local gap = VX(0.5)
