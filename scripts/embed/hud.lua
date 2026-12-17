@@ -424,6 +424,26 @@ local ICON_SRC = {
         "..###..",
         ".#####.",
     },
+    food = {
+        "..#.#..",
+        ".#####.",
+        "#######",
+        "#######",
+        "#######",
+        ".#####.",
+        "..###..",
+        ".......",
+    },
+    drink = {
+        "..###..",
+        "..###..",
+        ".#####.",
+        ".#####.",
+        ".#####.",
+        ".#####.",
+        ".#####.",
+        ".#####.",
+    },
     shield = {
         "#######",
         "#######",
@@ -509,7 +529,7 @@ local function drawSquareBar(l, t, sw, h, pct, fr, fg, fb, icon)
     drawIcon(icon, l + (sw - icw) / 2, t + (h - ich) / 2, icw, ich, 249, 249, 249, 255)
 end
 
-local function drawBars(hpPct, armorPct, breathPct, alcPct, breathIcon)
+local function drawBars(hpPct, armorPct, breathPct, alcPct, breathIcon, hungerPct, thirstPct)
     local B  = CONFIG.Bars
     local l0 = VX(B.Left)
     local W  = VX(B.Width)
@@ -521,7 +541,15 @@ local function drawBars(hpPct, armorPct, breathPct, alcPct, breathIcon)
     drawBigBar(l0,              t, W * 0.25, H, hpPct,    241, 30, 40, "heart")
     drawBigBar(l0 + W * 0.26,   t, W * 0.25, H, armorPct, 16, 17, 17,  "shield")
 
-    local xs = l0 + W * 0.26 + W * 0.25 + W * 0.01
+    -- lapar dan haus (status.lua) di samping armor; hanya tampil di sesi Roleplay
+    local extra = 0
+    if hungerPct then
+        drawBigBar(l0 + W * 0.52, t, W * 0.25, H, hungerPct, 245, 150, 35, "food")
+        drawBigBar(l0 + W * 0.78, t, W * 0.25, H, thirstPct, 30, 110, 230, "drink")
+        extra = W * 0.52
+    end
+
+    local xs = l0 + W * 0.26 + W * 0.25 + W * 0.01 + extra
     drawSquareBar(xs,            t, sq, H, breathPct, 60, 170, 255, breathIcon or "oxygen")
     drawSquareBar(xs + sq + gap, t, sq, H, alcPct,    170, 80, 220, "glass")
 
@@ -1110,7 +1138,10 @@ local function drawHud(ped, inVeh, veh)
         end
     end
 
-    drawBars(dispHealth, dispArmor, breath, clamp01(alcohol / 100), showOxy and "water" or "oxygen")
+    local st = _G.STATUS
+    local lapar, haus
+    if st and st.tampil then lapar, haus = clamp01((st.lapar or 0) / 100), clamp01((st.haus or 0) / 100) end
+    drawBars(dispHealth, dispArmor, breath, clamp01(alcohol / 100), showOxy and "water" or "oxygen", lapar, haus)
     drawCompass(N.GET_ENTITY_HEADING(ped) or 0.0)
 
     if inVeh and veh then
