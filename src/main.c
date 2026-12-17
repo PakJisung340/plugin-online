@@ -20,12 +20,15 @@ EXPORT const char *g_pluginDesc = "Tes koneksi mabar";
 EXPORT const char *g_pluginAuth = "saya";
 EXPORT unsigned int g_pluginVersion = 0x00000100;
 
+static void klog(const char *m) { sceKernelDebugOutText(0, m); }
+
 static volatile int running;
 static pthread_t worker;
 
 static void *net_thread(void *arg) {
+    klog("[mabar] thread jalan, membuat socket\n");
     int s = socket(AF_INET, SOCK_DGRAM, 0);
-    if (s < 0) return NULL;
+    if (s < 0) { klog("[mabar] GAGAL socket()\n"); return NULL; }
 
     int on = 1;
     setsockopt(s, SOL_SOCKET, SO_BROADCAST, &on, sizeof(on));
@@ -39,12 +42,22 @@ static void *net_thread(void *arg) {
     dest.sin_addr.s_addr = inet_addr(SERVER_IP);
 
     if (bind(s, (struct sockaddr *)&local, sizeof(local)) < 0) {
+        klog("[mabar] GAGAL bind() port 47777\n");
         close(s);
         return NULL;
     }
+    klog("[mabar] socket OK, mulai kirim ke " SERVER_IP "\n");
+    int sent = 0;
 
     while (running) {
-        sendto(s, HELLO, sizeof(HELLO), 0, (struct sockaddr *)&dest, sizeof(dest));
+        ssize_t r = sendto(s, HELLO, sizeof(HELLO), 0, (struct sockaddr *)&dest, sizeof(dest));
+        if (r < 0) {
+            if (sent == 0) klog("[mabar] sendto() GAGAL\n");
+        } else if (++sent % 5 == 1) {
+            char m[64];
+            snprintf(m, sizeof(m), "[mabar] terkirim ke server: %d paket\n", sent);
+            klog(m);
+        }
 
         char buf[64];
         socklen_t len = sizeof(peer);
@@ -61,6 +74,7 @@ static void *net_thread(void *arg) {
 }
 
 EXPORT int plugin_load(int argc, const char *argv[]) {
+    klog("[mabar] plugin_load dipanggil\n");
     running = 1;
     if (pthread_create(&worker, NULL, net_thread, NULL) != 0) running = 0;
     return 0;
@@ -73,4 +87,3 @@ EXPORT int plugin_unload(int argc, const char *argv[]) {
     }
     return 0;
 }
-
