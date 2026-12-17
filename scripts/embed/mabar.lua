@@ -376,21 +376,68 @@ local function applySkin(v)
   end
 end
 
-local function saveSkin(male, v)
+local function encodeSkin(male, v)
   local out = { "male=" .. (male and 1 or 0) }
   for _, it in ipairs(ITEMS) do out[#out+1] = it[1] .. "=" .. v[it[1]] end
-  if not native.writefile(FILE_SKIN, table.concat(out, "\n")) then
-    native.notify("mabar: skin gagal disimpan"); log("mabar: gagal menulis " .. FILE_SKIN)
-  end
+  return table.concat(out, "\n")
 end
 
-local function loadSkin()
-  local d = native.readfile(FILE_SKIN)
+local function decodeSkin(d)
   if not d then return nil end
   local v, male = defaults(), d:match("male=(%d)")
   if not male then return nil end
   for k, n in d:gmatch("([%w_]+)=(%-?%d+)") do if v[k] then v[k] = math.tointeger(tonumber(n)) end end
   return male == "1", v
+end
+
+---------------------------------------------------------------- database pemain di PC
+-- ID dibuat sekali per PS4; relay.py memakainya sebagai kunci di players.json
+local function playerId()
+  local id = native.readfile("mabar_id")
+  if id and id:match("^%x+$") and #id == 16 then return id end
+  math.randomseed(math.random(1, 1000000000) + GetGameTimer())
+  id = string.format("%08x%08x", math.random(0, 0x7FFFFFFF), math.random(0, 0x7FFFFFFF))
+  native.writefile("mabar_id", id)
+  return id
+end
+
+-- kirim lalu tunggu balasan; diulang karena UDP bisa hilang
+local function ask(msg, want)
+  for _ = 1, 8 do
+    native.udp_send(msg)
+    local t = GetGameTimer()
+    while GetGameTimer() - t < 700 do
+      local d = native.udp_recv()
+      if d and d:sub(1, 6) == MAGIC and want:find(d:sub(7, 7), 1, true) then
+        return d:sub(7, 7), d:sub(8)
+      end
+      Wait(0)
+    end
+  end
+  return nil
+end
+
+local function saveSkin(id, male, v)
+  local data = encodeSkin(male, v)
+  native.writefile(FILE_SKIN, data)                      -- cadangan di PS4
+  if ask(MAGIC .. "W" .. id .. "\n" .. data, "K") then
+    log("mabar: karakter tersimpan di PC")
+  else
+    native.notify("mabar: PC tidak merespons\nkarakter disimpan di PS4 saja")
+  end
+end
+
+-- return male, skin (nil kalau pemain baru)
+local function loadSkin(id)
+  local kind, data = ask(MAGIC .. "L" .. id, "DN")
+  if kind == "D" then
+    native.writefile(FILE_SKIN, data)
+    return decodeSkin(data)
+  end
+  local male, v = decodeSkin(native.readfile(FILE_SKIN))  -- cadangan lokal
+  if kind == "N" and v then saveSkin(id, male, v) end     -- PC belum punya: unggah
+  if not kind then log("mabar: PC tidak merespons") end
+  return male, v
 end
 
 local function skinMenu(v)
@@ -459,7 +506,10 @@ end
 CreateThread(function()
   log("mabar: script jalan")
   if not chooseMode() then return end      -- Story Mode: mabar tidak aktif
-  local male, skin = loadSkin()
+  local ok, err = native.udp_open(SERVER_IP, PORT)
+  if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
+  local id = playerId()
+  local male, skin = loadSkin(id)
   local firstTime = skin == nil
   local model
   if firstTime then
@@ -468,10 +518,8 @@ CreateThread(function()
     model = male and MODEL_PRIA or MODEL_WANITA
   end
   spawnRoleplay(model)
-  if firstTime then skinMenu(skin); saveSkin(male, skin) else applySkin(skin) end
+  if firstTime then skinMenu(skin); saveSkin(id, male, skin) else applySkin(skin) end
   disableStory()
-  local ok, err = native.udp_open(SERVER_IP, PORT)
-  if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
   native.notify("mabar: menunggu teman")
 
   if KOSONGKAN then
