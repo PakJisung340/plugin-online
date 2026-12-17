@@ -212,7 +212,7 @@ static int l_notify(lua_State *l)
     return 0;
 }
 
-/* Nama file ekspor: 1..32 karakter [A-Za-z0-9_-]; selalu di SHV_DIR/cinema/<nama>.txt. */
+/* Nama file ekspor: 1..32 karakter [A-Za-z0-9_-]; di SHV_DIR/cinema/<nama>.txt (mabar_* di MABAR_LOG_DIR). */
 static int cinema_path(lua_State *l, char *out, size_t n)
 {
     size_t len, i;
@@ -223,7 +223,11 @@ static int cinema_path(lua_State *l, char *out, size_t n)
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
             return luaL_error(l, "nama file hanya boleh huruf/angka/_/-");
     }
-    snprintf(out, n, SHV_DIR "/cinema/%s.txt", name);
+    /* file mabar_* (id, pos, skin) disimpan di MABAR_LOG_DIR; selain itu tetap di cinema */
+    if (len > 6 && strncmp(name, "mabar_", 6) == 0)
+        snprintf(out, n, MABAR_LOG_DIR "/%s.txt", name);
+    else
+        snprintf(out, n, SHV_DIR "/cinema/%s.txt", name);
     return 0;
 }
 
