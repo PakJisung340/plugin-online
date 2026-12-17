@@ -293,7 +293,30 @@ local function hideBlips()
   end
 end
 
+---------------------------------------------------------------- pintu toko selalu terbuka
+local PINTU_TOKO = {
+  -- minimarket dan toko minuman
+  "v_ilev_247door", "v_ilev_247door_r", "v_ilev_gasdoor", "v_ilev_gasdoor_r", "v_ilev_ml_door1",
+  -- toko baju
+  "v_ilev_clothmiddoor", "v_ilev_ch_glassdoor",
+  -- pangkas rambut dan tato
+  "v_ilev_bs_door", "v_ilev_hd_door_l", "v_ilev_hd_door_r", "v_ilev_ta_door",
+  -- toko senjata
+  "v_ilev_gc_door03", "v_ilev_gc_door04",
+  -- bengkel
+  "prop_com_ls_door_01", "v_ilev_carmod3door", "prop_id2_11_gdoor", "v_ilev_spraydoor", "lr_prop_supermod_door_01",
+}
+
+local function unlockShops()
+  local x, y, z = N.GET_ENTITY_COORDS(N.PLAYER_PED_ID(), true)
+  for _, name in ipairs(PINTU_TOKO) do
+    -- membuka kunci pintu jenis ini yang paling dekat dengan pemain
+    N.SET_STATE_OF_CLOSEST_DOOR_OF_TYPE(native.joaat(name), x, y, z, false, 0.0, false)
+  end
+end
+
 local function disableStory()
+  CreateThread(function() while true do unlockShops(); Wait(500) end end)
   CreateThread(function()                  -- misi, tidur/save di rumah, autosave
     while true do
       for _, name in ipairs(SCRIPT_STORY) do N.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME(name) end
