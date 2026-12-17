@@ -4,8 +4,10 @@
 local SERVER_IP = "192.168.1.8"
 local PORT      = 47777
 local SEND_MS   = 50      -- kirim 20x per detik
-local LOST_MS   = 5000    -- teman dianggap keluar setelah diam selama ini
+local LOST_MS   = 120000  -- teman dianggap keluar setelah diam selama ini (panjang, supaya pause/buka map tidak dianggap keluar)
+local FREEZE_MS = 700     -- data teman berhenti selama ini = dia sedang pause/buka map: tahan di tempat
 local KOSONGKAN = true    -- false = lalu lintas normal
+local TANPA_PAUSE = true  -- true = pause/map tidak membekukan dunia (seperti GTA Online). Matikan kalau game error
 local PING_MS   = 1000    -- cek server tiap 1 detik saat roleplay
 local MATI_MS   = 5000    -- server dianggap mati setelah diam selama ini
 
@@ -19,6 +21,7 @@ local idbuf = native.alloc(4)
 local remote                                  -- data terakhir dari teman
 local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
 local lastRecv, lastTask = 0, 0
+local frozen = false                          -- true selama teman ditahan di tempat (dia pause)
 local friendBlip
 local aktif = false                           -- true selama berada di roleplay
 local lastServer = 0                          -- terakhir kali ada balasan dari server
@@ -96,8 +99,8 @@ local function sendState()
 end
 
 ---------------------------------------------------------------- terima
-local function receive(now)
-  for _ = 1, 32 do
+local function receive(now, maxPkt)
+  for _ = 1, maxPkt or 32 do
     local d = native.udp_recv()
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
@@ -136,9 +139,28 @@ local function updateRemote(now)
   local r = remote
   if not r then return end
   if now - lastRecv > LOST_MS then
-    remote = nil; dropPed(); dropVeh()
+    remote = nil; dropPed(); dropVeh(); frozen = false
     native.notify("mabar: teman keluar")
     return
+  end
+
+  -- teman pause / buka map: kirimannya berhenti. Tahan dia di tempat, jangan hilang dan jangan meluncur.
+  if now - lastRecv > FREEZE_MS then
+    if not frozen then
+      frozen = true
+      if exists(veh) then
+        N.SET_ENTITY_VELOCITY(veh, 0.0, 0.0, 0.0)
+        N.FREEZE_ENTITY_POSITION(veh, true)
+      elseif exists(ped) then
+        N.CLEAR_PED_TASKS(ped)
+        N.FREEZE_ENTITY_POSITION(ped, true)
+      end
+    end
+    return
+  elseif frozen then                          -- data masuk lagi: lepas
+    frozen = false
+    if exists(veh) then N.FREEZE_ENTITY_POSITION(veh, false) end
+    if exists(ped) then N.FREEZE_ENTITY_POSITION(ped, false) end
   end
 
   -- perkirakan posisi sekarang dari kecepatan (maks 0,25 detik ke depan)
@@ -571,11 +593,36 @@ local function skinMenu(v)
   N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), false)
 end
 
+---------------------------------------------------------------- dunia jalan terus saat pause
+-- Pause single-player dilakukan engine hanya kalau game BUKAN sesi network. Jadi kita buka sesi
+-- network solo: menu pause dan map tidak lagi membekukan dunia.
+local sesiSolo = false
+local function mulaiTanpaPause()
+  if not TANPA_PAUSE then return end
+  local ok, err = pcall(function()
+    N.NETWORK_SESSION_HOST_SINGLE_PLAYER(-1)
+    local t = GetGameTimer()
+    while GetGameTimer() - t < 8000 do
+      if N.NETWORK_IS_GAME_IN_PROGRESS() or N.NETWORK_IS_SESSION_STARTED() then sesiSolo = true; break end
+      Wait(100)
+    end
+  end)
+  log("mabar: sesi solo tanpa pause " .. (sesiSolo and "AKTIF" or ("gagal " .. tostring(err))))
+  if not sesiSolo then native.notify("mabar: pause tetap membekukan dunia\n(sesi solo gagal dibuka)") end
+end
+
+local function akhiriTanpaPause()
+  if not sesiSolo then return end
+  sesiSolo = false
+  pcall(function() N.NETWORK_SESSION_LEAVE_SINGLE_PLAYER() end)
+end
+
 ---------------------------------------------------------------- server mati
 local function keStoryMode()
   local alasan = dikick and "kamu di-kick admin" or "server mati"
   log("mabar: " .. alasan .. ", kembali ke story mode")
   aktif = false                              -- hentikan semua aturan roleplay
+  akhiriTanpaPause()
   remote = nil; dropPed(); dropVeh()
   native.udp_close()
   native.notify("mabar: " .. alasan .. "\nkembali ke story mode")
@@ -616,6 +663,7 @@ CreateThread(function()
   spawnRoleplay(model, not firstTime and loadPos() or nil)   -- pemain baru selalu di bandara
   if firstTime then skinMenu(skin); saveSkin(id, male, skin) else applySkin(skin) end
   disableStory()
+  mulaiTanpaPause()
   CreateThread(function() while aktif do savePos(); Wait(SIMPAN_MS) end end)
   native.notify("mabar: menunggu teman")
 
@@ -629,9 +677,10 @@ CreateThread(function()
   while true do
     local now = GetGameTimer()
     -- game sempat berhenti (jeda/tombol PS): beri waktu lagi sebelum memvonis server mati
-    if now - lastFrame > 1000 then lastServer = now end
+    local resumed = now - lastFrame > 1000
+    if resumed then lastServer = now end
     lastFrame = now
-    receive(now)
+    receive(now, resumed and 2000 or 32)      -- habis pause: kuras paket menumpuk supaya posisi teman langsung terbaru
     if dikick or now - lastServer > MATI_MS then break end
     if now - lastPing >= PING_MS then lastPing = now; native.udp_send(MAGIC .. "L" .. id) end
     if now - lastSend >= SEND_MS then lastSend = now; sendState() end
