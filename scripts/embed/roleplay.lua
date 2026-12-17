@@ -346,7 +346,7 @@ local function loadPos()
   return { x = x, y = y, z = z, h = h }
 end
 
-local function spawnRoleplay(model, pos)
+local function spawnRoleplay(model, pos, tunda)
   N.DO_SCREEN_FADE_OUT(500)
   Wait(600)
   N.REQUEST_MODEL(model)
@@ -373,7 +373,7 @@ local function spawnRoleplay(model, pos)
   until (GetGameTimer() - t > 1000 and N.HAS_COLLISION_LOADED_AROUND_ENTITY(me))
         or GetGameTimer() - t > 8000
   N.FREEZE_ENTITY_POSITION(me, false)
-  N.DO_SCREEN_FADE_IN(800)
+  if not tunda then N.DO_SCREEN_FADE_IN(800) end   -- tunda = layar tetap hitam sampai karakter selesai dipasang
   log(pos and "roleplay: spawn di lokasi terakhir" or "roleplay: spawn di bandara")
 end
 
@@ -593,13 +593,16 @@ local function idSah(x) return type(x) == "string" and #x == 16 and x:match("^%x
 -- return id, alasan. alasan = "konsol" (ID konsol tidak terbaca) atau "server" (relay tidak membalas)
 local function ambilId()
   local mesin
-  for i = 1, 10 do                                  -- ID konsol kadang belum siap saat script baru jalan: coba ulang
-    mesin = native.idmesin()
+  -- ID konsol kadang belum siap saat script baru jalan: coba ulang tanpa MAC. Kalau MAC dipakai terlalu
+  -- cepat, ID-nya beda dari boot sebelumnya dan pemain dianggap baru (karakter dibuat lagi).
+  for i = 1, 20 do
+    mesin = native.idmesin(false)
     if idSah(mesin) then break end
-    log("roleplay: ID konsol belum terbaca, coba " .. i .. "/10")
+    log("roleplay: ID konsol belum terbaca, coba " .. i .. "/20")
     local t = GetGameTimer()
     while GetGameTimer() - t < 500 do Wait(0) end
   end
+  if not idSah(mesin) then mesin = native.idmesin(true) end   -- terakhir: cadangan MAC
   if not idSah(mesin) then log("roleplay: ID konsol tidak terbaca"); return nil, "konsol" end
   local kind, id = ask(MAGIC .. "I" .. mesin, "I")
   if kind and idSah(id) then return id:lower() end
@@ -884,24 +887,45 @@ local function alamatServer()
   return ip, math.tointeger(port)
 end
 
+---------------------------------------------------------------- layar loading saat menghubungi server
+local spinnerOn = false
+local function layarMuat(teks)
+  N.DO_SCREEN_FADE_OUT(500)
+  local t = GetGameTimer()
+  while not ya(N.IS_SCREEN_FADED_OUT()) and GetGameTimer() - t < 2000 do Wait(0) end
+  N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), true)
+  N.BEGIN_TEXT_COMMAND_BUSYSPINNER_ON("STRING")
+  N.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(teks)
+  N.END_TEXT_COMMAND_BUSYSPINNER_ON(5)
+  spinnerOn = true
+end
+
+local function layarSelesai()
+  if spinnerOn then N.BUSYSPINNER_OFF(); spinnerOn = false end
+  N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), false)
+  N.DO_SCREEN_FADE_IN(800)
+end
+
 ---------------------------------------------------------------- utama
 CreateThread(function()
   log("roleplay: script jalan")
   if not chooseMode() then return end      -- Story Mode: roleplay tidak aktif
+  layarMuat("Menghubungkan ke server...")  -- layar hitam + loading sampai terhubung
   local kena = BLOKIR_MOD and modulTerlarang()
   if kena then
     log("roleplay: ditolak, PRX terlarang: " .. kena)
+    layarSelesai()
     native.notify("roleplay: PRX terlarang terdeteksi\n" .. kena .. "\nRoleplay ditolak, kamu di story mode")
     return
   end
   local ip, port = alamatServer()
   log("roleplay: server " .. ip .. ":" .. port)
   local ok, err = native.udp_open(ip, port)
-  if not ok then native.notify("roleplay: socket gagal\n" .. tostring(err)); return end
-  native.notify("roleplay: menghubungi server...")
+  if not ok then layarSelesai(); native.notify("roleplay: socket gagal\n" .. tostring(err)); return end
   local id, alasan = ambilId()
   if not id then
     native.udp_close()
+    layarSelesai()
     if alasan == "konsol" then
       log("roleplay: gagal, ID konsol tidak terbaca (bukan salah relay)")
       native.notify("roleplay: ID konsol tidak terbaca\n(relay aman) coba pilih Roleplay lagi\nkamu tetap di story mode")
@@ -915,6 +939,7 @@ CreateThread(function()
   local online, male, skin = loadSkin(id)
   if not online then
     native.udp_close()
+    layarSelesai()
     log("roleplay: server mati, tetap di story mode")
     native.notify("roleplay: server mati\nkamu tetap di story mode")
     return
@@ -926,16 +951,16 @@ CreateThread(function()
   local firstTime = skin == nil
   local model
   if firstTime then
+    layarSelesai()                           -- sudah terhubung: layar terbuka untuk pilih gender
     model = chooseGender(); male, skin = model == MODEL_PRIA, defaults()
-  else
-    model = male and MODEL_PRIA or MODEL_WANITA
-  end
-  spawnRoleplay(model, not firstTime and loadPos() or nil)   -- pemain baru selalu di bandara
-  if firstTime then
+    spawnRoleplay(model, nil)                -- pemain baru selalu di bandara
     namaPemain = inputNama()                 -- nama dulu, baru atur skin
     skinMenu(skin); saveSkin(id, male, skin)
   else
+    model = male and MODEL_PRIA or MODEL_WANITA
+    spawnRoleplay(model, loadPos(), true)    -- layar tetap hitam sampai karakter terpasang
     applySkin(skin)
+    layarSelesai()
     if not namaPemain then                   -- karakter lama yang belum punya nama
       namaPemain = inputNama()
       saveSkin(id, male, skin)
