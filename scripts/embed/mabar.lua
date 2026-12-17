@@ -172,39 +172,48 @@ local function text(str, x, y, scale, shade)
   N.END_TEXT_COMMAND_DISPLAY_TEXT(x, y)
 end
 
-local function card(x, title, desc, on)
-  local bg, fg = on and 240 or 35, on and 10 or 230
-  N.DRAW_RECT(x, 0.52, 0.28, 0.36, bg, bg, bg, 255)
-  text(title, x, 0.47, 0.9, fg)
-  text(desc, x, 0.56, 0.4, fg)
+-- tombol di bar bawah, bergaya loading screen GTA Online
+local function button(x, w, label, on)
+  local bg, fg = on and 240 or 25, on and 10 or 230
+  N.SET_SCRIPT_GFX_DRAW_ORDER(7)
+  N.DRAW_RECT(x, 0.945, w, 0.045, bg, bg, bg, 235)
+  N.SET_SCRIPT_GFX_DRAW_ORDER(7)
+  text(label, x, 0.929, 0.42, fg)
 end
 
--- menahan game sampai pemain memilih; return true kalau Roleplay
+-- tampil sejak script pertama jalan (termasuk saat loading screen masih ada);
+-- return true kalau Roleplay
 local function chooseMode()
-  while not N.IS_SCREEN_FADED_IN() or N.GET_IS_LOADING_SCREEN_ACTIVE() do Wait(0) end
-  local me = N.PLAYER_PED_ID()
-  N.FREEZE_ENTITY_POSITION(me, true)
-  local sel, opened = 1, GetGameTimer()
+  local sel, readyAt, seenLoading = 2, nil, false
   while true do
+    local loading = N.GET_IS_LOADING_SCREEN_ACTIVE()
+    if loading and not seenLoading then seenLoading = true; log("mabar: menu digambar saat loading screen") end
     N.DISABLE_ALL_CONTROL_ACTIONS(0)
     N.HIDE_HUD_AND_RADAR_THIS_FRAME()
-    N.DRAW_RECT(0.5, 0.5, 1.0, 1.0, 0, 0, 0, 255)
-    text("PILIH MODE", 0.5, 0.18, 1.0, 255)
-    card(0.34, "STORY MODE", "Main cerita seperti biasa", sel == 1)
-    card(0.66, "ROLEPLAY", "Online bersama teman", sel == 2)
-    text("Panah kiri/kanan: pilih     X: masuk", 0.5, 0.80, 0.4, 200)
+    if not loading then
+      if not readyAt then
+        readyAt = GetGameTimer()
+        log("mabar: loading selesai, menunggu pilihan")
+        N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), true)
+      end
+    end
+    button(0.805, 0.11, "ROLEPLAY", sel == 1)
+    button(0.920, 0.11, "STORY MODE", sel == 2)
     if N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 174) then sel = 1 end
     if N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 175) then sel = 2 end
-    -- jeda 0,8 detik supaya X dari layar sebelumnya tidak langsung memilih
-    if GetGameTimer() - opened > 800 and N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 201) then break end
+    if N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 201) and (loading or (readyAt and GetGameTimer() - readyAt > 800)) then break end
     Wait(0)
   end
+  -- kalau dipilih saat loading, tunggu loading selesai dulu
+  while N.GET_IS_LOADING_SCREEN_ACTIVE() do Wait(0) end
   N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), false)
-  return sel == 2
+  log("mabar: dipilih " .. (sel == 1 and "Roleplay" or "Story Mode"))
+  return sel == 1
 end
 
 ---------------------------------------------------------------- utama
 CreateThread(function()
+  log("mabar: script jalan")
   if not chooseMode() then return end      -- Story Mode: mabar tidak aktif
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
