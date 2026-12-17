@@ -647,12 +647,9 @@ local function loadSkin(id)
     statusAwal = bacaStatus(data)
     return true, decodeSkin(data)
   end
-  local lokal = native.readfile(FILE_SKIN)               -- cadangan lokal
-  namaPemain = bacaNama(lokal)
-  statusAwal = bacaStatus(lokal)
-  local male, v = decodeSkin(lokal)
-  if v then saveSkin(id, male, v) end                     -- PC belum punya: unggah
-  return true, male, v
+  -- tidak ada di players.json = pemain baru. Cadangan di PS4 sengaja diabaikan.
+  namaPemain, statusAwal = nil, nil
+  return true
 end
 
 -- input nama lewat keyboard layar; wajib diisi (min. 3 karakter)
