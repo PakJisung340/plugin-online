@@ -680,20 +680,37 @@ end
 local function benar(v) return v == true or (type(v) == "number" and v ~= 0) end
 
 -- nama di header menu pause diganti dengan nama karakter
+-- Tiap kali menu pause dibuka, satu baris diagnosis ditulis ke roleplay.log.
 local function jagaNamaPause()
   CreateThread(function()
+    log("roleplay: penjaga nama pause jalan, nama=" .. tostring(namaPemain))
+    local terbuka, mulai, coba, kena, dicatat = false, 0, 0, 0, false
+    local function catat()
+      log("roleplay: header pause: dicoba " .. coba .. "x, diterima " .. kena .. "x, nama=" .. tostring(namaPemain))
+      dicatat = true
+    end
     while aktif do
-      if namaPemain and benar(N.IS_PAUSE_MENU_ACTIVE()) then
-        if benar(N.BEGIN_SCALEFORM_MOVIE_METHOD_ON_FRONTEND_HEADER("SET_HEADING_DETAILS")) then
-          N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING(namaPemain)
-          N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING("")
-          N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING("")
-          N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_BOOL(false)
-          N.END_SCALEFORM_MOVIE_METHOD()
+      if benar(N.IS_PAUSE_MENU_ACTIVE()) then
+        if not terbuka then terbuka, mulai, coba, kena, dicatat = true, GetGameTimer(), 0, 0, false; log("roleplay: menu pause terbuka") end
+        if namaPemain then
+          coba = coba + 1
+          if benar(N.BEGIN_SCALEFORM_MOVIE_METHOD_ON_FRONTEND_HEADER("SET_HEADING_DETAILS")) then
+            kena = kena + 1
+            N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING(namaPemain)
+            N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING("")
+            N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING("")
+            N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_BOOL(false)
+            N.END_SCALEFORM_MOVIE_METHOD()
+          end
         end
+        if not dicatat and GetGameTimer() - mulai > 2000 then catat() end
         Wait(0)
       else
-        Wait(200)
+        if terbuka then
+          terbuka = false
+          if not dicatat then catat() end
+        end
+        Wait(100)
       end
     end
   end)
