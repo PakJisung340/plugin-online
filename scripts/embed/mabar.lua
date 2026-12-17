@@ -249,7 +249,34 @@ local function chooseGender()
   return sel == 1 and MODEL_PRIA or MODEL_WANITA
 end
 
-local function spawnRoleplay(model)
+---------------------------------------------------------------- lokasi terakhir
+local FILE_POS  = "mabar_pos"
+local SIMPAN_MS = 2000    -- simpan posisi tiap 2 detik
+local posTersimpan        -- isi file terakhir, supaya tidak menulis ulang kalau diam
+
+local function savePos()
+  local me = N.PLAYER_PED_ID()
+  if N.IS_ENTITY_DEAD(me) or N.IS_SCREEN_FADED_OUT() then return end
+  local ent = me
+  if N.IS_PED_IN_ANY_VEHICLE(me, false) then ent = N.GET_VEHICLE_PED_IS_IN(me, false) end
+  -- jangan simpan posisi di udara, nanti pemain muncul lalu jatuh
+  if N.IS_ENTITY_IN_AIR(ent) or N.IS_PED_FALLING(me) then return end
+  local x, y, z = N.GET_ENTITY_COORDS(me, true)
+  local data = string.format("%.2f %.2f %.2f %.1f", x, y, z, N.GET_ENTITY_HEADING(me))
+  if data ~= posTersimpan and native.writefile(FILE_POS, data) then posTersimpan = data end
+end
+
+-- return nil kalau belum pernah disimpan atau file rusak
+local function loadPos()
+  local d = native.readfile(FILE_POS)
+  if not d then return nil end
+  local x, y, z, h = d:match("^(%S+) (%S+) (%S+) (%S+)$")
+  x, y, z, h = tonumber(x), tonumber(y), tonumber(z), tonumber(h)
+  if not (x and y and z and h) then return nil end
+  return { x = x, y = y, z = z, h = h }
+end
+
+local function spawnRoleplay(model, pos)
   N.DO_SCREEN_FADE_OUT(500)
   Wait(600)
   N.REQUEST_MODEL(model)
@@ -266,17 +293,18 @@ local function spawnRoleplay(model)
 
   local me = N.PLAYER_PED_ID()
   N.FREEZE_ENTITY_POSITION(me, true)
-  N.SET_ENTITY_COORDS_NO_OFFSET(me, BANDARA.x, BANDARA.y, BANDARA.z, false, false, false)
-  N.SET_ENTITY_HEADING(me, BANDARA.h)
+  local p = pos or BANDARA
+  N.SET_ENTITY_COORDS_NO_OFFSET(me, p.x, p.y, p.z, false, false, false)
+  N.SET_ENTITY_HEADING(me, p.h)
   t = GetGameTimer()
   repeat
-    N.REQUEST_COLLISION_AT_COORD(BANDARA.x, BANDARA.y, BANDARA.z)
+    N.REQUEST_COLLISION_AT_COORD(p.x, p.y, p.z)
     Wait(0)
   until (GetGameTimer() - t > 1000 and N.HAS_COLLISION_LOADED_AROUND_ENTITY(me))
         or GetGameTimer() - t > 8000
   N.FREEZE_ENTITY_POSITION(me, false)
   N.DO_SCREEN_FADE_IN(800)
-  log("mabar: spawn di bandara")
+  log(pos and "mabar: spawn di lokasi terakhir" or "mabar: spawn di bandara")
 end
 
 ---------------------------------------------------------------- bersihkan isi story mode
@@ -570,9 +598,10 @@ CreateThread(function()
   else
     model = male and MODEL_PRIA or MODEL_WANITA
   end
-  spawnRoleplay(model)
+  spawnRoleplay(model, not firstTime and loadPos() or nil)   -- pemain baru selalu di bandara
   if firstTime then skinMenu(skin); saveSkin(id, male, skin) else applySkin(skin) end
   disableStory()
+  CreateThread(function() while aktif do savePos(); Wait(SIMPAN_MS) end end)
   native.notify("mabar: menunggu teman")
 
   if KOSONGKAN then
