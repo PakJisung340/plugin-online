@@ -44,7 +44,7 @@ __attribute__((visibility("hidden"))) int *__errno_location(void)
 /*
  * Daftar modul proses (libkernel). Tata letak SceKernelModuleInfo dari kode homebrew PS4
  * (ukuran total 0x160 byte). BELUM diuji di console; kalau hasilnya gagal, jatuh ke 0x400000
- * dan semua modul yang terbaca dicatat di scripthook.log untuk diagnosis.
+ * dan semua modul yang terbaca dikirim ke plat_log untuk diagnosis.
  */
 extern int shv_get_module_list(int *handles, size_t num, size_t *actual) __asm__("sceKernelGetModuleList");
 extern int shv_get_module_info(int handle, void *info) __asm__("sceKernelGetModuleInfo");
@@ -207,53 +207,34 @@ void plat_sleep_ms(unsigned ms)
     shv_usleep(ms * 1000u);
 }
 
-/*
- * fopen tidak membuat folder: tanpa /data/GoldHEN/scripthook, log gagal ditulis diam-diam
- * (itulah yang terjadi di uji pertama di console). Buat foldernya sekali sebelum menulis.
- */
 extern int shv_mkdir(const char *path, int mode) __asm__("sceKernelMkdir");
 
-static void ensure_dir(void)
-{
-    static int done;
-    if (done) return;
-    done = 1;
-    shv_mkdir("/data/GoldHEN/scripthook", 0777);   /* sudah ada = abaikan error */
-}
+/* scripthook.log dan crash.log ditiadakan. Fungsinya dibiarkan kosong supaya pemanggil tidak perlu diubah. */
+int plat_log_ok(void) { return 1; }
+void plat_log(const char *msg) { (void)msg; }
 
-static int g_log_ok = 1;
-
-/* Log tidak pernah dipangkas dan bisa membesar ratusan KB. Sekali per start: kalau > 256 KB,
- * pindahkan ke scripthook.old.log (yang lama ditimpa) lalu mulai log baru. */
-static void rotate_log(void)
+/* Semua pesan mabar. Kalau > 256 KB saat start, log lama pindah ke mabar.old.log. */
+void plat_mabarlog(const char *msg)
 {
-    static int done;
-    long sz = 0;
+    static int started;
     FILE *f;
-    if (done) return;
-    done = 1;
-    f = fopen(SHV_DIR "/scripthook.log", "rb");
-    if (!f) return;
-    if (fseek(f, 0, SEEK_END) == 0) sz = ftell(f);
-    fclose(f);
-    if (sz > 256 * 1024) {
-        remove(SHV_DIR "/scripthook.old.log");
-        if (rename(SHV_DIR "/scripthook.log", SHV_DIR "/scripthook.old.log") != 0) {
-            f = fopen(SHV_DIR "/scripthook.log", "wb");   /* rename gagal: kosongkan saja */
-            if (f) fclose(f);
+    if (!started) {
+        long sz = 0;
+        started = 1;
+        shv_mkdir("/data/GoldHEN", 0777);       /* sudah ada = abaikan error */
+        shv_mkdir(MABAR_LOG_DIR, 0777);
+        f = fopen(MABAR_LOG_DIR "/mabar.log", "rb");
+        if (f) {
+            if (fseek(f, 0, SEEK_END) == 0) sz = ftell(f);
+            fclose(f);
+        }
+        if (sz > 256 * 1024) {
+            remove(MABAR_LOG_DIR "/mabar.old.log");
+            rename(MABAR_LOG_DIR "/mabar.log", MABAR_LOG_DIR "/mabar.old.log");
         }
     }
-}
-
-int plat_log_ok(void) { return g_log_ok; }
-
-void plat_log(const char *msg)
-{
-    FILE *f;
-    ensure_dir();
-    rotate_log();
-    f = fopen(SHV_DIR "/scripthook.log", "a");
-    if (!f) { g_log_ok = 0; return; }
+    f = fopen(MABAR_LOG_DIR "/mabar.log", "a");
+    if (!f) return;
     fputs(msg, f);
     fputc('\n', f);
     fclose(f);
@@ -273,29 +254,7 @@ void plat_meminfo(long long *flex, long long *direct)
     *direct = shv_direct_free(0, (int64_t)shv_direct_total(), 0, &phys, &d) == 0 ? (long long)d : -1;
 }
 
-void plat_crashlog(const char *msg)
-{
-    static int started;
-    static long bytes;
-    const char *mode = "a";
-    FILE *f;
-    ensure_dir();
-    if (!started) {            /* tulisan pertama sesi ini: simpan catatan sesi sebelumnya */
-        started = 1;
-        remove(SHV_DIR "/crash_prev.log");
-        rename(SHV_DIR "/crash.log", SHV_DIR "/crash_prev.log");
-        mode = "w";
-    } else if (bytes > 256 * 1024) {
-        bytes = 0;
-        mode = "w";
-    }
-    f = fopen(SHV_DIR "/crash.log", mode);
-    if (!f) return;
-    fputs(msg, f);
-    fputc('\n', f);
-    fclose(f);
-    bytes += (long)strlen(msg) + 1;
-}
+void plat_crashlog(const char *msg) { (void)msg; }
 
 int plat_read_file(const char *path, char **buf, size_t *len)
 {
