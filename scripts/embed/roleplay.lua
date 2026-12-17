@@ -323,6 +323,7 @@ local posTersimpan        -- isi file terakhir, supaya tidak menulis ulang kalau
 local function savePos()
   local me = N.PLAYER_PED_ID()
   if N.IS_ENTITY_DEAD(me) or N.IS_SCREEN_FADED_OUT() then return end
+  if KEMATIAN and KEMATIAN.sekarat then return end     -- jangan simpan posisi saat sekarat
   local ent = me
   if N.IS_PED_IN_ANY_VEHICLE(me, false) then ent = N.GET_VEHICLE_PED_IS_IN(me, false) end
   -- jangan simpan posisi di udara, nanti pemain muncul lalu jatuh
