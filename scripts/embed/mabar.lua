@@ -6,6 +6,8 @@ local PORT      = 47777
 local SEND_MS   = 50      -- kirim 20x per detik
 local LOST_MS   = 5000    -- teman dianggap keluar setelah diam selama ini
 local KOSONGKAN = true    -- false = lalu lintas normal
+local PING_MS   = 1000    -- cek server tiap 1 detik saat roleplay
+local MATI_MS   = 5000    -- server dianggap mati setelah diam selama ini
 
 local MAGIC = "MABAR1"
 local FMT   = "<c7 i4 ffff fff i4 fff"   -- tag, model, x y z h, vx vy vz, model_mobil, rx ry rz
@@ -18,6 +20,8 @@ local remote                                  -- data terakhir dari teman
 local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
 local lastRecv, lastTask = 0, 0
 local friendBlip
+local aktif = false                           -- true selama berada di roleplay
+local lastServer = 0                          -- terakhir kali ada balasan dari server
 
 local function exists(e) return e ~= nil and e ~= 0 and N.DOES_ENTITY_EXIST(e) end
 
@@ -88,6 +92,7 @@ local function receive(now)
   for _ = 1, 32 do
     local d = native.udp_recv()
     if not d then return end
+    if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     if #d == SIZE and d:sub(1, 7) == MAGIC .. "S" then
       local _, m, x, y, z, h, vx, vy, vz, vm, rx, ry, rz = string.unpack(FMT, d)
       if not remote then native.notify("mabar: teman masuk sesi"); log("mabar: teman masuk") end
@@ -316,9 +321,9 @@ local function unlockShops()
 end
 
 local function disableStory()
-  CreateThread(function() while true do unlockShops(); Wait(500) end end)
+  CreateThread(function() while aktif do unlockShops(); Wait(500) end end)
   CreateThread(function()                  -- misi, tidur/save di rumah, autosave
-    while true do
+    while aktif do
       for _, name in ipairs(SCRIPT_STORY) do N.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME(name) end
       N.SET_RANDOM_EVENT_FLAG(false)
       hideBlips()
@@ -326,7 +331,7 @@ local function disableStory()
     end
   end)
   CreateThread(function()                  -- ganti karakter dan HP (quick save) dimatikan
-    while true do
+    while aktif do
       N.DISABLE_CONTROL_ACTION(0, 19, true)
       N.DISABLE_CONTROL_ACTION(0, 27, true)
       Wait(0)
@@ -450,17 +455,17 @@ local function saveSkin(id, male, v)
   end
 end
 
--- return male, skin (nil kalau pemain baru)
+-- return online, male, skin (skin nil kalau pemain baru)
 local function loadSkin(id)
   local kind, data = ask(MAGIC .. "L" .. id, "DN")
+  if not kind then return false end                       -- server mati: tidak boleh masuk
   if kind == "D" then
     native.writefile(FILE_SKIN, data)
-    return decodeSkin(data)
+    return true, decodeSkin(data)
   end
   local male, v = decodeSkin(native.readfile(FILE_SKIN))  -- cadangan lokal
-  if kind == "N" and v then saveSkin(id, male, v) end     -- PC belum punya: unggah
-  if not kind then log("mabar: PC tidak merespons") end
-  return male, v
+  if v then saveSkin(id, male, v) end                     -- PC belum punya: unggah
+  return true, male, v
 end
 
 local function skinMenu(v)
@@ -525,6 +530,23 @@ local function skinMenu(v)
   N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), false)
 end
 
+---------------------------------------------------------------- server mati
+local function keStoryMode()
+  log("mabar: server mati, kembali ke story mode")
+  aktif = false                              -- hentikan semua aturan roleplay
+  remote = nil; dropPed(); dropVeh()
+  native.udp_close()
+  native.notify("mabar: server mati\nkembali ke story mode")
+  N.DO_SCREEN_FADE_OUT(1000)
+  Wait(1500)
+  -- memuat ulang save story terakhir: karakter, posisi, misi, dan ikon kembali normal
+  if not N.SHUTDOWN_AND_LOAD_MOST_RECENT_SAVE() then
+    N.DO_SCREEN_FADE_IN(800)
+    log("mabar: gagal memuat save")
+    native.notify("mabar: gagal memuat save\ntutup lalu buka lagi gamenya")
+  end
+end
+
 ---------------------------------------------------------------- utama
 CreateThread(function()
   log("mabar: script jalan")
@@ -532,7 +554,15 @@ CreateThread(function()
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
   local id = playerId()
-  local male, skin = loadSkin(id)
+  native.notify("mabar: menghubungi server...")
+  local online, male, skin = loadSkin(id)
+  if not online then
+    native.udp_close()
+    log("mabar: server mati, tetap di story mode")
+    native.notify("mabar: server mati\nkamu tetap di story mode")
+    return
+  end
+  aktif = true
   local firstTime = skin == nil
   local model
   if firstTime then
@@ -546,15 +576,23 @@ CreateThread(function()
   native.notify("mabar: menunggu teman")
 
   if KOSONGKAN then
-    CreateThread(function() emptyOnce(); while true do emptyFrame(); Wait(0) end end)
+    CreateThread(function() emptyOnce(); while aktif do emptyFrame(); Wait(0) end end)
   end
 
-  local lastSend = 0
+  local lastSend, lastPing = 0, 0
+  local lastFrame = GetGameTimer()
+  lastServer = lastFrame
   while true do
     local now = GetGameTimer()
+    -- game sempat berhenti (jeda/tombol PS): beri waktu lagi sebelum memvonis server mati
+    if now - lastFrame > 1000 then lastServer = now end
+    lastFrame = now
     receive(now)
+    if now - lastServer > MATI_MS then break end
+    if now - lastPing >= PING_MS then lastPing = now; native.udp_send(MAGIC .. "L" .. id) end
     if now - lastSend >= SEND_MS then lastSend = now; sendState() end
     updateRemote(now)
     Wait(0)
   end
+  keStoryMode()
 end)
