@@ -511,13 +511,21 @@ extern int shv_openpsid(void *out) __asm__("sceKernelGetOpenPsIdForSystem");
 /* native.idmesin() -> 16 huruf hex, tetap untuk satu PS4; nil kalau gagal. Yang dikirim hasil hash, bukan ID aslinya. */
 static int l_idmesin(lua_State *l)
 {
-    unsigned char id[16] = {0};
-    unsigned long long h = 14695981039346656037ULL;   /* FNV-1a 64 */
-    int i, ada = 0;
+    unsigned char id[16];
+    unsigned long long h;   /* FNV-1a 64 */
+    int i, t, ada = 0;
     char out[17];
-    if (shv_openpsid(id) != 0) { lua_pushnil(l); return 1; }
-    for (i = 0; i < 16; i++) { ada |= id[i]; h = (h ^ id[i]) * 1099511628211ULL; }
+    /* Kode balikan sengaja tidak dipakai sebagai penentu: beberapa firmware mengisi ID
+       tapi mengembalikan nilai bukan 0. Yang dipercaya hanya isi buffer (tidak boleh nol semua).
+       Dicoba sampai 3x karena panggilan pertama kadang kosong. */
+    for (t = 0; t < 3 && !ada; t++) {
+        memset(id, 0, sizeof id);
+        (void)shv_openpsid(id);
+        for (i = 0; i < 16; i++) ada |= id[i];
+    }
     if (!ada) { lua_pushnil(l); return 1; }
+    h = 14695981039346656037ULL;
+    for (i = 0; i < 16; i++) h = (h ^ id[i]) * 1099511628211ULL;
     snprintf(out, sizeof out, "%016llx", h);
     lua_pushstring(l, out);
     return 1;
