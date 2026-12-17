@@ -37,7 +37,7 @@ static shv_sin   g_dest;
 static char      g_err[96] = "belum dibuka";
 static unsigned  g_sent, g_recv;
 
-static void set_err(const char *m) { snprintf(g_err, sizeof g_err, "%s", m); plat_log(m); }
+static void set_err(const char *m) { snprintf(g_err, sizeof g_err, "%s", m); plat_mabarlog(m); }
 
 static int parse_ip(const char *s, uint8_t out[4])
 {
@@ -85,7 +85,7 @@ int net_open(const char *ip, int port, int local_port)
     if (shv_s_bind(g_sock, &local, sizeof local) < 0) { net_close(); set_err("udp: bind() gagal"); return -3; }
 
     snprintf(g_err, sizeof g_err, "ok");
-    plat_log("udp: socket siap");
+    plat_mabarlog("udp: socket siap");
     return 0;
 }
 
@@ -94,7 +94,7 @@ int net_send(const void *data, size_t len)
     long r;
     if (g_sock < 0) return -1;
     r = shv_s_sendto(g_sock, data, len, 0, &g_dest, sizeof g_dest);
-    if (r < 0) { if (g_sent == 0) plat_log("udp: sendto() gagal"); return -2; }
+    if (r < 0) { if (g_sent == 0) plat_mabarlog("udp: sendto() gagal"); return -2; }
     g_sent++;
     return (int)r;
 }
