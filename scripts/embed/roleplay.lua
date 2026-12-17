@@ -486,7 +486,6 @@ local function disableStory()
 end
 
 ---------------------------------------------------------------- menu skin (gaya esx_skin)
-local FILE_SKIN = "mabar_skin"
 
 -- { kunci, label, default, min, maks (angka/fungsi), jarak kamera, tinggi kamera }
 local function last(n) return function() return math.max(n() - 1, 0) end end
@@ -583,16 +582,13 @@ local function ask(msg, want)
   return nil
 end
 
--- ID pemain dibuat dan disimpan di DATABASE SERVER (relay.py, ids.json), bukan di PS4: server mengenali
--- PS4 dari alamat IP-nya, jadi ID tetap sama selama PS4 memakai IP yang sama.
--- File mabar_id lama (kalau ada) hanya dikirim sebagai petunjuk supaya ID lama tidak hilang saat pindah ke
--- sistem baru; script tidak menulis file ID apa pun lagi.
+-- ID pemain berasal dari konsolnya sendiri (native.idmesin). Tidak ada file ID di PS4; database hanya di PC.
 local function idSah(x) return type(x) == "string" and #x == 16 and x:match("^%x+$") ~= nil end
 
 local function ambilId()
-  local lama = native.readfile("mabar_id")
-  local hint = idSah(lama) and lama:lower() or ""
-  local kind, id = ask(MAGIC .. "I" .. hint, "I")
+  local mesin = native.idmesin()
+  if not idSah(mesin) then log("roleplay: ID konsol tidak terbaca"); return nil end
+  local kind, id = ask(MAGIC .. "I" .. mesin, "I")
   if kind and idSah(id) then return id:lower() end
   return nil
 end
@@ -600,11 +596,10 @@ end
 local function saveSkin(id, male, v)
   curMale, curSkin = male, v
   local data = encodeSkin(male, v)
-  native.writefile(FILE_SKIN, data)                      -- cadangan di PS4
   if ask(MAGIC .. "W" .. id .. "\n" .. data, "K") then
     log("roleplay: karakter tersimpan di PC")
   else
-    native.notify("roleplay: PC tidak merespons\nkarakter disimpan di PS4 saja")
+    native.notify("roleplay: PC tidak merespons\nkarakter belum tersimpan")
   end
 end
 
@@ -632,7 +627,6 @@ function ROLEPLAY.simpanStatus(lapar, haus)
   statusNow = { lapar = math.floor(lapar + 0.5), haus = math.floor(haus + 0.5) }
   if not (aktif and curSkin and idPemain) then return end
   local data = encodeSkin(curMale, curSkin)
-  native.writefile(FILE_SKIN, data)                      -- cadangan di PS4
   native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. data)
 end
 
@@ -642,7 +636,6 @@ local function loadSkin(id)
   if not kind then return false end                       -- server mati: tidak boleh masuk
   if kind == "Q" then dikick = true; return false end     -- masih dalam masa kick
   if kind == "D" then
-    native.writefile(FILE_SKIN, data)
     namaPemain = bacaNama(data)
     statusAwal = bacaStatus(data)
     return true, decodeSkin(data)
@@ -880,7 +873,6 @@ CreateThread(function()
     return
   end
   idPemain = id
-  native.writefile("mabar_id", id)           -- dipakai server untuk mengenali PS4 lewat tunnel
   local online, male, skin = loadSkin(id)
   if not online then
     native.udp_close()
