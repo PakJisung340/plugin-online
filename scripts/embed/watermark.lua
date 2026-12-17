@@ -110,6 +110,7 @@ end
 local prevOnFrame = onFrame
 function onFrame()
     if prevOnFrame then prevOnFrame() end      -- rantai onFrame script lain (Jisung Script / Jisung Menu)
+    if not (ROLEPLAY and ROLEPLAY.aktif and ROLEPLAY.aktif()) then return end   -- hanya di sesi Roleplay
     pcall(drawWatermark)
     if DEBUG then pcall(drawDebug) end
 end
