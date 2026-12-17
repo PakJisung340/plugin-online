@@ -17,6 +17,7 @@ local idbuf = native.alloc(4)
 local remote                                  -- data terakhir dari teman
 local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
 local lastRecv, lastTask = 0, 0
+local friendBlip
 
 local function exists(e) return e ~= nil and e ~= 0 and N.DOES_ENTITY_EXIST(e) end
 
@@ -136,7 +137,7 @@ local function updateRemote(now)
     protect(ped)
     N.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true)
     dressFreemode(ped, r.model)
-    N.ADD_BLIP_FOR_ENTITY(ped)
+    friendBlip = N.ADD_BLIP_FOR_ENTITY(ped)
     N.SET_MODEL_AS_NO_LONGER_NEEDED(r.model)
   end
 
@@ -273,11 +274,49 @@ local function spawnRoleplay(model)
   log("mabar: spawn di bandara")
 end
 
+---------------------------------------------------------------- bersihkan isi story mode
+-- ikon toko yang tetap tampil: minimarket, pakaian, pangkas rambut, tato, senjata, bengkel, topeng
+local TOKO = { [52]=true, [71]=true, [72]=true, [73]=true, [75]=true, [110]=true, [362]=true }
+local BIARKAN = { [4]=true, [6]=true, [8]=true }      -- utara, pemain, waypoint
+local SCRIPT_STORY = { "mission_triggerer_a", "mission_triggerer_b", "mission_triggerer_c",
+  "mission_triggerer_d", "savegame_bed", "autosave_controller" }
+local function hideBlips()
+  for sprite = 1, 850 do
+    if not TOKO[sprite] and not BIARKAN[sprite] then
+      local b = N.GET_FIRST_BLIP_INFO_ID(sprite)
+      local n = 0
+      while b and b ~= 0 and N.DOES_BLIP_EXIST(b) and n < 200 do
+        if b ~= friendBlip then N.SET_BLIP_DISPLAY(b, 0) end
+        b, n = N.GET_NEXT_BLIP_INFO_ID(sprite), n + 1
+      end
+    end
+  end
+end
+
+local function disableStory()
+  CreateThread(function()                  -- misi, tidur/save di rumah, autosave
+    while true do
+      for _, name in ipairs(SCRIPT_STORY) do N.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME(name) end
+      N.SET_RANDOM_EVENT_FLAG(false)
+      hideBlips()
+      Wait(2000)
+    end
+  end)
+  CreateThread(function()                  -- ganti karakter dan HP (quick save) dimatikan
+    while true do
+      N.DISABLE_CONTROL_ACTION(0, 19, true)
+      N.DISABLE_CONTROL_ACTION(0, 27, true)
+      Wait(0)
+    end
+  end)
+end
+
 ---------------------------------------------------------------- utama
 CreateThread(function()
   log("mabar: script jalan")
   if not chooseMode() then return end      -- Story Mode: mabar tidak aktif
   spawnRoleplay(chooseGender())
+  disableStory()
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
   native.notify("mabar: menunggu teman")
