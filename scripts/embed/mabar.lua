@@ -23,6 +23,14 @@ local friendBlip
 local aktif = false                           -- true selama berada di roleplay
 local lastServer = 0                          -- terakhir kali ada balasan dari server
 
+local dikick = false
+local idPemain
+MABAR = { admin = false }                     -- jembatan ke jisung_admin.lua
+function MABAR.aktif() return aktif end
+function MABAR.teman() return remote end
+function MABAR.kirim(cmd) if aktif then native.udp_send(MAGIC .. "C" .. idPemain .. " " .. cmd) end end
+function MABAR.kick() if aktif then native.udp_send(MAGIC .. "X" .. idPemain) end end
+
 local function exists(e) return e ~= nil and e ~= 0 and N.DOES_ENTITY_EXIST(e) end
 
 local function delete(fn, e)
@@ -93,6 +101,10 @@ local function receive(now)
     local d = native.udp_recv()
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
+    local jenis = d:sub(1, 7)
+    if jenis == MAGIC .. "A" then MABAR.admin = d:sub(8, 8) == "1" end      -- dari server.cfg
+    if jenis == MAGIC .. "Q" then dikick = true end
+    if jenis == MAGIC .. "C" and MABAR.perintah then MABAR.perintah(d:sub(8)) end
     if #d == SIZE and d:sub(1, 7) == MAGIC .. "S" then
       local _, m, x, y, z, h, vx, vy, vz, vm, rx, ry, rz = string.unpack(FMT, d)
       if not remote then native.notify("mabar: teman masuk sesi"); log("mabar: teman masuk") end
@@ -485,8 +497,9 @@ end
 
 -- return online, male, skin (skin nil kalau pemain baru)
 local function loadSkin(id)
-  local kind, data = ask(MAGIC .. "L" .. id, "DN")
+  local kind, data = ask(MAGIC .. "L" .. id, "DNQ")
   if not kind then return false end                       -- server mati: tidak boleh masuk
+  if kind == "Q" then dikick = true; return false end     -- masih dalam masa kick
   if kind == "D" then
     native.writefile(FILE_SKIN, data)
     return true, decodeSkin(data)
@@ -560,11 +573,12 @@ end
 
 ---------------------------------------------------------------- server mati
 local function keStoryMode()
-  log("mabar: server mati, kembali ke story mode")
+  local alasan = dikick and "kamu di-kick admin" or "server mati"
+  log("mabar: " .. alasan .. ", kembali ke story mode")
   aktif = false                              -- hentikan semua aturan roleplay
   remote = nil; dropPed(); dropVeh()
   native.udp_close()
-  native.notify("mabar: server mati\nkembali ke story mode")
+  native.notify("mabar: " .. alasan .. "\nkembali ke story mode")
   N.DO_SCREEN_FADE_OUT(1000)
   Wait(1500)
   -- memuat ulang save story terakhir: karakter, posisi, misi, dan ikon kembali normal
@@ -582,6 +596,7 @@ CreateThread(function()
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
   local id = playerId()
+  idPemain = id
   native.notify("mabar: menghubungi server...")
   local online, male, skin = loadSkin(id)
   if not online then
@@ -617,7 +632,7 @@ CreateThread(function()
     if now - lastFrame > 1000 then lastServer = now end
     lastFrame = now
     receive(now)
-    if now - lastServer > MATI_MS then break end
+    if dikick or now - lastServer > MATI_MS then break end
     if now - lastPing >= PING_MS then lastPing = now; native.udp_send(MAGIC .. "L" .. id) end
     if now - lastSend >= SEND_MS then lastSend = now; sendState() end
     updateRemote(now)
