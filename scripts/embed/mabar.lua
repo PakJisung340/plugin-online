@@ -362,6 +362,8 @@ local TOKO = { [52]=true, [71]=true, [72]=true, [73]=true, [75]=true, [110]=true
 local BIARKAN = { [4]=true, [6]=true, [8]=true }      -- utara, pemain, waypoint
 local SCRIPT_STORY = { "mission_triggerer_a", "mission_triggerer_b", "mission_triggerer_c",
   "mission_triggerer_d", "savegame_bed", "autosave_controller" }
+local KONTROL_WHEEL = { 12, 13, 14, 15, 16, 17, 37, 99, 100,   -- weapon wheel dan ganti senjata
+                        81, 82, 83, 84, 85 }                  -- radio: wheel, stasiun, lagu
 local SCRIPT_INTERAKSI = { "am_pi_menu", "pi_menu", "interaction_menu" }
 local function hideBlips()
   for sprite = 1, 850 do
@@ -418,6 +420,11 @@ local function disableStory()
     while aktif do
       N.DISABLE_CONTROL_ACTION(0, 19, true)
       N.DISABLE_CONTROL_ACTION(0, 27, true)
+      -- wheel senjata dan wheel radio dimatikan
+      for _, c in ipairs(KONTROL_WHEEL) do N.DISABLE_CONTROL_ACTION(0, c, true) end
+      N.HIDE_HUD_COMPONENT_THIS_FRAME(19)      -- wheel senjata
+      N.HIDE_HUD_COMPONENT_THIS_FRAME(20)
+      N.SET_USER_RADIO_CONTROL_ENABLED(false)  -- wheel dan tombol ganti radio
       -- interaction menu (trackpad, tap maupun tahan): matikan di semua grup input
       for g = 0, 2 do
         N.DISABLE_CONTROL_ACTION(g, 244, true)
@@ -728,6 +735,7 @@ local function keStoryMode()
   local alasan = dikick and "kamu di-kick admin" or "server mati"
   log("mabar: " .. alasan .. ", kembali ke story mode")
   aktif = false                              -- hentikan semua aturan roleplay
+  N.SET_USER_RADIO_CONTROL_ENABLED(true)
   akhiriTanpaPause()
   remote = nil; dropPed(); dropVeh()
   native.udp_close()
