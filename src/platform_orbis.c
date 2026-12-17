@@ -361,3 +361,32 @@ int plat_write_file(const char *path, const char *data, size_t len)
     fclose(f);
     return 0;
 }
+
+
+/* Daftar nama modul yang sedang dimuat (untuk memeriksa PRX asing di sesi Roleplay). */
+int plat_module_names(char *out, size_t n)
+{
+    int handles[256];
+    size_t cnt = 0, used = 0;
+    int found = 0;
+    if (!out || n < 2) return -1;
+    out[0] = 0;
+    memset(handles, 0, sizeof handles);
+    if (shv_get_module_list(handles, 256, &cnt) != 0) return -1;
+    for (size_t i = 0; i < cnt && i < 256; i++) {
+        shv_modinfo mi;
+        size_t l;
+        memset(&mi, 0, sizeof mi);
+        mi.size = sizeof mi;
+        if (shv_get_module_info(handles[i], &mi) != 0) continue;
+        mi.name[sizeof mi.name - 1] = 0;
+        l = strlen(mi.name);
+        if (used + l + 2 > n) break;
+        memcpy(out + used, mi.name, l);
+        used += l;
+        out[used++] = '\n';
+        out[used] = 0;
+        found++;
+    }
+    return found;
+}
