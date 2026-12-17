@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 /* LAN: "255.255.255.255". Internet: isi IP publik VPS. */
-#define SERVER_IP "255.255.255.255"
+#define SERVER_IP "192.168.1.8"
 #define PORT 47777
 #define HELLO "MABAR1"
 #define EXPORT __attribute__((visibility("default")))
