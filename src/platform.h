@@ -12,10 +12,13 @@ void plat_main_module(uintptr_t *base_out, size_t *text_size_out);
 /* Mulai thread latar. Return 0 sukses. */
 int  plat_start_thread(void *(*fn)(void *), void *arg);
 void plat_sleep_ms(unsigned ms);
-/* Tulis satu baris ke SHV_DIR/scripthook.log */
+/* Ditiadakan: tidak menulis apa pun. */
 void plat_log(const char *msg);
+/* Log mabar dipisah: MABAR_LOG_DIR/mabar.log */
+#define MABAR_LOG_DIR "/data/GoldHEN/Roleplay"
+void plat_mabarlog(const char *msg);
 void plat_meminfo(long long *flex, long long *direct);  /* byte bebas; -1 = gagal dibaca */
-void plat_crashlog(const char *msg);   /* SHV_DIR/crash.log, sesi sebelumnya = crash_prev.log */
+void plat_crashlog(const char *msg);   /* ditiadakan */
 /* 0 kalau penulisan log pernah gagal (folder tidak ada / tidak boleh ditulis). */
 int  plat_log_ok(void);
 /* Tampilkan notifikasi di layar PS4 (boleh berisi \n). */
