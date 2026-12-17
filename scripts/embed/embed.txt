@@ -5,4 +5,5 @@ roleplay.lua
 scoreboard.lua
 status.lua
 kematian.lua
+job.lua
 jisung_admin.lua
