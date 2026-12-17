@@ -1237,8 +1237,28 @@ end
 -- sambung ke onFrame/onShutdown yang sudah ada (jisung_script, menu, dll) supaya tidak tertimpa
 local prevOnFrame = onFrame
 local wasCinema = false
+local hudSesi = false     -- true selama HUD berjalan di sesi Roleplay
+
+-- kembalikan hal yang sempat diubah HUD saat keluar dari Roleplay
+local function akhiriHud()
+    hudSesi, wasCinema, initDone = false, false, false
+    radarVisible, kickHide, kick.stage = false, false, 0
+    _G.HudRadarShown = nil
+    setSeatbelt(false, true)
+    pcall(N.SET_BIGMAP_ACTIVE, false, false)
+    pcall(N.DISPLAY_RADAR, true)
+end
+
 function onFrame()
     if prevOnFrame then prevOnFrame() end
+    if not (ROLEPLAY and ROLEPLAY.aktif and ROLEPLAY.aktif()) then
+        if hudSesi then akhiriHud() end
+        return                                  -- Story Mode / menu pilihan: HUD diam total
+    end
+    if not hudSesi then
+        hudSesi = true
+        notify("~g~HUD loaded. X = sabuk, F7 = toggle HUD.")
+    end
     if _G.CinemaActive then
         wasCinema = true
         -- Mode Sinematik mengatur radar sendiri
@@ -1265,5 +1285,3 @@ function onShutdown()
     if prevOnShutdown then prevOnShutdown() end
     pcall(N.DISPLAY_RADAR, true)
 end
-
-notify("~g~HUD loaded. X = sabuk, F7 = toggle HUD.")
