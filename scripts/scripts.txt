@@ -1,2 +1,0 @@
-# Satu nama file .lua per baris (tanpa folder). Baris berawalan # diabaikan.
-example.lua
