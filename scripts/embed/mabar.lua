@@ -360,6 +360,7 @@ local TOKO = { [52]=true, [71]=true, [72]=true, [73]=true, [75]=true, [110]=true
 local BIARKAN = { [4]=true, [6]=true, [8]=true }      -- utara, pemain, waypoint
 local SCRIPT_STORY = { "mission_triggerer_a", "mission_triggerer_b", "mission_triggerer_c",
   "mission_triggerer_d", "savegame_bed", "autosave_controller" }
+local SCRIPT_INTERAKSI = { "am_pi_menu", "pi_menu", "interaction_menu" }
 local function hideBlips()
   for sprite = 1, 850 do
     if not TOKO[sprite] and not BIARKAN[sprite] then
@@ -405,11 +406,22 @@ local function disableStory()
       Wait(2000)
     end
   end)
+  CreateThread(function()                  -- skrip interaction menu dihentikan terus-menerus
+    while aktif do
+      for _, name in ipairs(SCRIPT_INTERAKSI) do N.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME(name) end
+      Wait(100)
+    end
+  end)
   CreateThread(function()                  -- ganti karakter dan HP (quick save) dimatikan
     while aktif do
       N.DISABLE_CONTROL_ACTION(0, 19, true)
       N.DISABLE_CONTROL_ACTION(0, 27, true)
-      N.DISABLE_CONTROL_ACTION(0, 244, true)   -- interaction menu (tombol trackpad)
+      -- interaction menu (trackpad, tap maupun tahan): matikan di semua grup input
+      for g = 0, 2 do
+        N.DISABLE_CONTROL_ACTION(g, 244, true)
+        N.DISABLE_CONTROL_ACTION(g, 217, true)
+        N.DISABLE_CONTROL_ACTION(g, 218, true)
+      end
       Wait(0)
     end
   end)
