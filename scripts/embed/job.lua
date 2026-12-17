@@ -323,6 +323,7 @@ local function kabarkan(msg) ROLEPLAY.kirimJob(msg) end
 -- dipanggil kematian.lua: pemain sendiri mulai sekarat / pulih
 function JOB.kabar(apa, x, y, z)
   if apa == "sekarat" then kabarkan(string.format("sekarat %d %d %d", math.floor(x + 0.5), math.floor(y + 0.5), math.floor(z + 0.5)))
+  elseif apa == "kritis" then kabarkan("kritis")
   else kabarkan("pulih") end
 end
 
@@ -346,12 +347,17 @@ function JOB.pesan(isi)
     local x, y, z = tonumber(t[2]), tonumber(t[3]), tonumber(t[4])
     if not (x and y and z) then return end
     sekaratTeman = { x = x + 0.0, y = y + 0.0, z = z + 0.0 }
-    if bekerja(3) then
+    if bekerja(3) then                                  -- sinyal dari pasien: hanya medis yang sedang duty
       hapusBlip(blipPasien)
       blipPasien = buatBlip(x + 0.0, y + 0.0, z + 0.0, 1, 1, "Pasien sekarat")
       N.SET_NEW_WAYPOINT(x + 0.0, y + 0.0)
-      lapor("pasien sekarat!\nwaypoint dipasang di peta")
+      lapor("SINYAL DARURAT!\npasien sekarat, waypoint dipasang")
+      kabarkan("sinyal_diterima")
     end
+  elseif cmd == "kritis" then
+    sekaratTeman = sekaratTeman or { x = 0.0, y = 0.0, z = 0.0 }   -- tanpa alarm; cukup supaya medis di dekatnya bisa menolong
+  elseif cmd == "sinyal_diterima" then
+    if KEMATIAN and KEMATIAN.sinyalDiterima then KEMATIAN.sinyalDiterima() end
   elseif cmd == "pulih" then
     sekaratTeman = nil
     hapusBlip(blipPasien); blipPasien = nil
