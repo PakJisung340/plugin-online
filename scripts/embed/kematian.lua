@@ -26,8 +26,16 @@ local RUMAH_SAKIT = {
   { nama = "Paleto Bay Medical",         x = -247.8,  y =  6331.2, z = 32.4,  h = 220.0 },
 }
 
-KEMATIAN = { sekarat = false }     -- dibaca roleplay.lua (posisi tidak disimpan) dan hud.lua (bar darah dikosongkan)
+KEMATIAN = { sekarat = false, sinyal = 0 }   -- sinyal: 0 belum dikirim, 1 terkirim, 2 diterima medis     -- dibaca roleplay.lua (posisi tidak disimpan) dan hud.lua (bar darah dikosongkan)
 local ditolong = false
+local infoSinyal, infoSampai = nil, 0     -- pesan singkat di bawah tulisan sekarat
+local TOMBOL_SINYAL = 175                 -- D-pad kanan
+local JEDA_SINYAL_MS = 10000              -- boleh kirim ulang setelah ini
+
+-- dipanggil job.lua saat medis di server menerima sinyal kita
+function KEMATIAN.sinyalDiterima()
+  if KEMATIAN.sekarat then KEMATIAN.sinyal = 2 end
+end
 
 -- Dipanggil sistem job medis nanti kalau medis sudah sampai dan menolong pemain: dia bangun di tempat.
 -- Belum ada yang memanggilnya. Mengembalikan true kalau pemain memang sedang sekarat.
@@ -73,6 +81,15 @@ CreateThread(function()
         teks("Menunggu medis datang", 0.5, 0.795, 0.55, 235, 235, 235)
         local s = math.max(0, math.ceil(sisaDetik))
         teks(string.format("Koma dalam %d:%02d", s // 60, s % 60), 0.5, 0.845, 0.45, 200, 200, 200)
+        if infoSinyal and GetGameTimer() < infoSampai then
+          teks(infoSinyal, 0.5, 0.895, 0.42, 255, 200, 90)
+        elseif KEMATIAN.sinyal == 2 then
+          teks("Medis menerima sinyalmu", 0.5, 0.895, 0.42, 120, 230, 120)
+        elseif KEMATIAN.sinyal == 1 then
+          teks("Sinyal terkirim, menunggu medis...", 0.5, 0.895, 0.42, 235, 235, 235)
+        else
+          teks("[D-pad Kanan] Kirim sinyal ke medis", 0.5, 0.895, 0.42, 235, 235, 235)
+        end
       end
       if gelapMulai > 0 then
         local t = (GetGameTimer() - gelapMulai) / GELAP_MS
@@ -145,7 +162,8 @@ local function sekarat()
     ped = me()
   end
   KEMATIAN.sekarat = true
-  if JOB and JOB.kabar then JOB.kabar("sekarat", x, y, z) end              -- medis di server dapat tanda di peta
+  KEMATIAN.sinyal = 0
+  if JOB and JOB.kabar then JOB.kabar("kritis") end                        -- diam-diam: medis di dekatnya bisa menolong, tanpa alarm
   N.SET_ENTITY_INVINCIBLE(ped, true)
   N.SET_PLAYER_INVINCIBLE(N.PLAYER_ID(), true)
   N.SET_ENTITY_HEALTH(ped, HP_SEKARAT)
@@ -162,6 +180,7 @@ local function sekarat()
   local ragdollSampai = mulai + RAGDOLL_MS
   N.SET_PED_TO_RAGDOLL(ped, RAGDOLL_MS, RAGDOLL_MS, 0, false, false, false)
   local cekAnim = 0
+  local sinyalAt = -JEDA_SINYAL_MS
   while aktif() do
     local now = GetGameTimer()
     sisaDetik = SEKARAT_DETIK - (now - mulai) / 1000.0
@@ -170,6 +189,17 @@ local function sekarat()
     N.DISABLE_ALL_CONTROL_ACTIONS(0)
     N.ENABLE_CONTROL_ACTION(0, 1, true)                  -- kamera tetap bisa diputar
     N.ENABLE_CONTROL_ACTION(0, 2, true)
+    if ya(N.IS_DISABLED_CONTROL_JUST_PRESSED(0, TOMBOL_SINYAL)) and now - sinyalAt > JEDA_SINYAL_MS then
+      if ROLEPLAY.teman() then
+        local sx, sy, sz = N.GET_ENTITY_COORDS(ped, true)
+        sinyalAt = now
+        KEMATIAN.sinyal = 1
+        if JOB and JOB.kabar then JOB.kabar("sekarat", sx, sy, sz) end         -- alarm + blip + waypoint di medis
+        log("kematian: sinyal ke medis dikirim")
+      else
+        infoSinyal, infoSampai = "Belum ada pemain lain untuk dikirimi sinyal", now + 3000
+      end
+    end
     if now - cekAnim > 200 then
       local hp = N.GET_ENTITY_HEALTH(ped)
       if type(hp) == "number" and hp ~= HP_SEKARAT then N.SET_ENTITY_HEALTH(ped, HP_SEKARAT) end   -- bar tetap kosong
