@@ -27,6 +27,7 @@ local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
 local lastRecv, lastTask = 0, 0
 local frozen = false                          -- true selama teman ditahan di tempat (dia pause)
 local friendBlip
+BLIP_AMAN = BLIP_AMAN or {}                  -- blip milik job.lua: tidak boleh disembunyikan hideBlips
 local aktif = false                           -- true selama berada di roleplay
 local lastServer = 0                          -- terakhir kali ada balasan dari server
 
@@ -34,6 +35,7 @@ local dikick = false
 local modMasuk                                -- diisi kalau PRX terlarang muncul di tengah sesi
 local namaPemain                              -- nama karakter (diisi sekali saat pertama masuk Roleplay)
 local curMale, curSkin                        -- karakter saat ini (dipakai untuk menyimpan status ke PC)
+local jobAwal, jobNow                         -- {job=,uang=}: dari database PC / nilai terakhir (diatur job.lua)
 local statusAwal, statusNow                   -- {lapar=,haus=}: dari database PC / nilai terakhir
 local idPemain
 ROLEPLAY = { admin = false }                     -- jembatan ke jisung_admin.lua
@@ -140,6 +142,7 @@ local function receive(now, maxPkt)
     if jenis == MAGIC .. "A" then ROLEPLAY.admin = d:sub(8, 8) == "1" end      -- dari server.cfg
     if jenis == MAGIC .. "Q" then dikick = true end
     if jenis == MAGIC .. "C" and ROLEPLAY.perintah then ROLEPLAY.perintah(d:sub(8)) end
+    if jenis == MAGIC .. "J" and JOB and JOB.pesan then JOB.pesan(d:sub(8)) end
     if #d == SIZE and d:sub(1, 7) == MAGIC .. "S" then
       local _, m, x, y, z, h, vx, vy, vz, vm, rx, ry, rz = string.unpack(FMT, d)
       if not remote then native.notify("roleplay: teman masuk sesi"); log("roleplay: teman masuk") end
@@ -389,7 +392,7 @@ local function hideBlips()
       local b = N.GET_FIRST_BLIP_INFO_ID(sprite)
       local n = 0
       while b and b ~= 0 and N.DOES_BLIP_EXIST(b) and n < 200 do
-        if b ~= friendBlip then N.SET_BLIP_DISPLAY(b, 0) end
+        if b ~= friendBlip and not BLIP_AMAN[b] then N.SET_BLIP_DISPLAY(b, 0) end
         b, n = N.GET_NEXT_BLIP_INFO_ID(sprite), n + 1
       end
     end
@@ -555,6 +558,7 @@ local function encodeSkin(male, v)
   for _, it in ipairs(ITEMS) do out[#out+1] = it[1] .. "=" .. v[it[1]] end
   if namaPemain and namaPemain ~= "" then out[#out+1] = "name=" .. namaPemain end   -- dibaca decodeSkin: diabaikan, aman
   if statusNow then out[#out+1] = "lapar=" .. statusNow.lapar; out[#out+1] = "haus=" .. statusNow.haus end
+  if jobNow then out[#out+1] = "job=" .. jobNow.job; out[#out+1] = "uang=" .. jobNow.uang end
   return table.concat(out, "\n")
 end
 
@@ -632,6 +636,24 @@ local function bacaStatus(d)
   if l and h then return { lapar = math.min(l, 100), haus = math.min(h, 100) } end
 end
 
+local function bacaJob(d)
+  local j = d and tonumber(d:match("\njob=(%d+)"))
+  local u = d and tonumber(d:match("\nuang=(%d+)"))
+  if j and u then return { job = math.min(j, 99), uang = math.min(u, 999999999) } end
+end
+
+function ROLEPLAY.jobAwal() return jobAwal end
+
+-- dipanggil job.lua tiap job / uang berubah: ikut tersimpan di database PC bersama data karakter
+function ROLEPLAY.simpanJob(job, uang)
+  jobNow = { job = math.floor(job), uang = math.max(0, math.floor(uang)) }
+  if not (aktif and curSkin and idPemain) then return end
+  native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. encodeSkin(curMale, curSkin))
+end
+
+-- pesan job ke teman (medis, borgol, bayar, dst). Relay meneruskannya apa adanya.
+function ROLEPLAY.kirimJob(msg) if aktif and idPemain then native.udp_send(MAGIC .. "J" .. idPemain .. " " .. msg) end end
+
 -- simpan lapar/haus ke database PC (satu paket "W" bersama data karakter), tanpa menunggu balasan
 function ROLEPLAY.simpanStatus(lapar, haus)
   statusNow = { lapar = math.floor(lapar + 0.5), haus = math.floor(haus + 0.5) }
@@ -648,10 +670,12 @@ local function loadSkin(id)
   if kind == "D" then
     namaPemain = bacaNama(data)
     statusAwal = bacaStatus(data)
+    jobAwal = bacaJob(data)
+    jobNow = jobAwal                     -- supaya simpan karakter sebelum job.lua jalan tidak menghapus job dan uang
     return true, decodeSkin(data)
   end
   -- tidak ada di players.json = pemain baru. Cadangan di PS4 sengaja diabaikan.
-  namaPemain, statusAwal = nil, nil
+  namaPemain, statusAwal, jobAwal, jobNow = nil, nil, nil, nil
   return true
 end
 
