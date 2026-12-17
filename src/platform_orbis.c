@@ -354,6 +354,7 @@ int plat_write_file(const char *path, const char *data, size_t len)
     FILE *f;
     shv_mkdir(SHV_DIR, 0777);
     shv_mkdir(SHV_DIR "/cinema", 0777);
+    shv_mkdir(MABAR_LOG_DIR, 0777);
     f = fopen(path, "wb");
     if (!f) return -1;
     if (len && fwrite(data, 1, len, f) != len) { fclose(f); return -1; }
