@@ -4,4 +4,5 @@
 void mic_start(void);
 void mic_stop(void);
 int  mic_ptt(void);   /* 1 selama push-to-talk ditahan */
+void mic_set_aktif(int on);   /* mic hanya bekerja selama sesi Roleplay */
 #endif
