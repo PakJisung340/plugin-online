@@ -508,23 +508,109 @@ static int is_embedded(const char *name)
 /* ID bawaan konsol (16 byte), dari libkernel. */
 extern int shv_openpsid(void *out) __asm__("sceKernelGetOpenPsIdForSystem");
 
-/* native.idmesin() -> 16 huruf hex, tetap untuk satu PS4; nil kalau gagal. Yang dikirim hasil hash, bukan ID aslinya. */
+/* Pemuat modul + dlsym (pola yang sama dengan mic.c). Dipakai supaya API cadangan yang tidak ada
+   di firmware tidak membuat plugin gagal di-link. */
+extern int shv_kload(const char *path, size_t argc, const void *argv, unsigned flags, const void *opt, int *res)
+    __asm__("sceKernelLoadStartModule");
+extern int shv_kdlsym(int handle, const char *symbol, void **out) __asm__("sceKernelDlsym");
+extern const char *shv_ksandbox(void) __asm__("sceKernelGetFsSandboxRandomWord");
+
+static int id_muat(const char *nama)
+{
+    char path[160];
+    const char *word = shv_ksandbox();
+    int h = -1;
+    if (word) {
+        snprintf(path, sizeof path, "/%s/common/lib/%s", word, nama);
+        h = shv_kload(path, 0, NULL, 0, NULL, NULL);
+    }
+    if (h < 0) {
+        snprintf(path, sizeof path, "/system/common/lib/%s", nama);
+        h = shv_kload(path, 0, NULL, 0, NULL, NULL);
+    }
+    return h;
+}
+
+static void id_log(const char *apa, int rc, int ada)
+{
+    char line[120];
+    snprintf(line, sizeof line, "roleplay: idmesin %s rc=0x%08X isi=%s", apa, (unsigned)rc, ada ? "ada" : "kosong");
+    plat_roleplaylog(line);
+}
+
+static int id_nol(const unsigned char *b, int n)
+{
+    int i, a = 0;
+    for (i = 0; i < n; i++) a |= b[i];
+    return a != 0;
+}
+
+/* Sumber 1: OpenPsId (ID bawaan konsol, 16 byte). Kode balikan tidak dipercaya, hanya isi buffer. */
+static int id_psid(unsigned char *id, int catat)
+{
+    int rc = shv_openpsid(id);
+    int ada = id_nol(id, 16);
+    if (catat) id_log("openpsid", rc, ada);
+    return ada;
+}
+
+/* Sumber 2: nama lain untuk OpenPsId di libkernel, dicari saat jalan (boleh tidak ada). */
+static int id_psid_alt(unsigned char *id, int catat)
+{
+    int (*fn)(void *) = NULL;
+    void *p = NULL;
+    int h = id_muat("libkernel.sprx"), rc, ada;
+    if (h < 0) h = 0x2001;                                  /* handle libkernel yang lazim */
+    rc = shv_kdlsym(h, "sceKernelGetOpenPsId", &p);
+    if (rc != 0 || !p) { if (catat) id_log("openpsid-alt tidak ada", rc, 0); return 0; }
+    fn = (int (*)(void *))p;
+    rc = fn(id);
+    ada = id_nol(id, 16);
+    if (catat) id_log("openpsid-alt", rc, ada);
+    return ada;
+}
+
+/* Sumber 3: alamat MAC jaringan konsol (6 byte), lewat sceNetCtlGetInfo(ETHER_ADDR). Tetap untuk satu konsol.
+   Ditolak kalau semua nol / semua FF / bit multicast menyala / dua byte terakhir nol (artinya bukan MAC). */
+static int id_mac(unsigned char *id, int catat)
+{
+    static unsigned char info[512];
+    int (*fn)(int, void *) = NULL;
+    void *p = NULL;
+    int h = id_muat("libSceNetCtl.sprx"), rc, ok;
+    if (h < 0) { if (catat) id_log("mac: libSceNetCtl gagal dimuat", h, 0); return 0; }
+    rc = shv_kdlsym(h, "sceNetCtlGetInfo", &p);
+    if (rc != 0 || !p) { if (catat) id_log("mac: sceNetCtlGetInfo tidak ada", rc, 0); return 0; }
+    fn = (int (*)(int, void *))p;
+    memset(info, 0, sizeof info);
+    rc = fn(2, info);                                       /* 2 = ETHER_ADDR */
+    ok = rc == 0 && id_nol(info, 6) && (info[0] & 1) == 0 && (info[4] | info[5]) != 0 &&
+         !(info[0] == 0xFF && info[1] == 0xFF && info[2] == 0xFF);
+    if (catat) id_log("mac", rc, ok);
+    if (!ok) return 0;
+    memset(id, 0, 16);
+    memcpy(id, info, 6);
+    return 1;
+}
+
+/* native.idmesin() -> 16 huruf hex, tetap untuk satu PS4; nil kalau semua sumber gagal.
+   Yang dikirim hasil hash, bukan ID aslinya. Sumber dicoba berurutan, hasil tiap sumber dicatat
+   ke roleplay.log pada panggilan pertama (kode balikan + apakah isinya kosong). */
 static int l_idmesin(lua_State *l)
 {
-    unsigned char id[16];
-    unsigned long long h;   /* FNV-1a 64 */
-    int i, t, ada = 0;
+    static int catat = 1;
+    unsigned char id[32];
+    unsigned long long h = 14695981039346656037ULL;   /* FNV-1a 64 */
+    int i, t, ok = 0;
     char out[17];
-    /* Kode balikan sengaja tidak dipakai sebagai penentu: beberapa firmware mengisi ID
-       tapi mengembalikan nilai bukan 0. Yang dipercaya hanya isi buffer (tidak boleh nol semua).
-       Dicoba sampai 3x karena panggilan pertama kadang kosong. */
-    for (t = 0; t < 3 && !ada; t++) {
+    for (t = 0; t < 2 && !ok; t++) {
         memset(id, 0, sizeof id);
-        (void)shv_openpsid(id);
-        for (i = 0; i < 16; i++) ada |= id[i];
+        ok = id_psid(id, catat && t == 0);
+        if (!ok) { memset(id, 0, sizeof id); ok = id_psid_alt(id, catat && t == 0); }
+        if (!ok) { memset(id, 0, sizeof id); ok = id_mac(id, catat && t == 0); }
     }
-    if (!ada) { lua_pushnil(l); return 1; }
-    h = 14695981039346656037ULL;
+    catat = 0;                                         /* Lua mencoba berulang: jangan penuhi log */
+    if (!ok) { lua_pushnil(l); return 1; }
     for (i = 0; i < 16; i++) h = (h ^ id[i]) * 1099511628211ULL;
     snprintf(out, sizeof out, "%016llx", h);
     lua_pushstring(l, out);
