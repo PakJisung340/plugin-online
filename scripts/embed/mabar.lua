@@ -96,6 +96,23 @@ local function receive(now)
   end
 end
 
+---------------------------------------------------------------- karakter roleplay
+local MODEL_PRIA   = native.joaat("mp_m_freemode_01")
+local MODEL_WANITA = native.joaat("mp_f_freemode_01")
+local BANDARA = { x = -1037.7, y = -2737.8, z = 20.17, h = 328.0 }   -- depan terminal LSIA
+
+local function signed(h) return h >= 0x80000000 and h - 0x100000000 or h end
+
+-- ped freemode wajib diberi head blend, kalau tidak wajahnya rusak
+local function dressFreemode(p, model)
+  N.SET_PED_DEFAULT_COMPONENT_VARIATION(p)
+  if signed(model & 0xFFFFFFFF) == signed(MODEL_PRIA) then
+    N.SET_PED_HEAD_BLEND_DATA(p, 0, 0, 0, 0, 0, 0, 0.0, 0.0, 0.0, false)
+  elseif signed(model & 0xFFFFFFFF) == signed(MODEL_WANITA) then
+    N.SET_PED_HEAD_BLEND_DATA(p, 21, 21, 0, 21, 21, 0, 0.0, 0.0, 0.0, false)
+  end
+end
+
 ---------------------------------------------------------------- tampilkan teman
 local function updateRemote(now)
   local r = remote
@@ -118,7 +135,7 @@ local function updateRemote(now)
     ped, pedModel = p, r.model
     protect(ped)
     N.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true)
-    N.SET_PED_DEFAULT_COMPONENT_VARIATION(ped)
+    dressFreemode(ped, r.model)
     N.ADD_BLIP_FOR_ENTITY(ped)
     N.SET_MODEL_AS_NO_LONGER_NEEDED(r.model)
   end
@@ -211,10 +228,56 @@ local function chooseMode()
   return sel == 1
 end
 
+local function chooseGender()
+  local sel, opened = 1, GetGameTimer()
+  while true do
+    N.DISABLE_ALL_CONTROL_ACTIONS(0)
+    N.HIDE_HUD_AND_RADAR_THIS_FRAME()
+    button(0.805, 0.11, "LAKI-LAKI", sel == 1)
+    button(0.920, 0.11, "PEREMPUAN", sel == 2)
+    if N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 174) then sel = 1 end
+    if N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 175) then sel = 2 end
+    if GetGameTimer() - opened > 500 and N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 201) then break end
+    Wait(0)
+  end
+  return sel == 1 and MODEL_PRIA or MODEL_WANITA
+end
+
+local function spawnRoleplay(model)
+  N.DO_SCREEN_FADE_OUT(500)
+  Wait(600)
+  N.REQUEST_MODEL(model)
+  local t = GetGameTimer()
+  while not N.HAS_MODEL_LOADED(model) and GetGameTimer() - t < 10000 do Wait(0) end
+  if N.HAS_MODEL_LOADED(model) then
+    N.SET_PLAYER_MODEL(N.PLAYER_ID(), model)
+    Wait(0)
+    dressFreemode(N.PLAYER_PED_ID(), model)
+    N.SET_MODEL_AS_NO_LONGER_NEEDED(model)
+  else
+    log("mabar: model karakter gagal dimuat")
+  end
+
+  local me = N.PLAYER_PED_ID()
+  N.FREEZE_ENTITY_POSITION(me, true)
+  N.SET_ENTITY_COORDS_NO_OFFSET(me, BANDARA.x, BANDARA.y, BANDARA.z, false, false, false)
+  N.SET_ENTITY_HEADING(me, BANDARA.h)
+  t = GetGameTimer()
+  repeat
+    N.REQUEST_COLLISION_AT_COORD(BANDARA.x, BANDARA.y, BANDARA.z)
+    Wait(0)
+  until (GetGameTimer() - t > 1000 and N.HAS_COLLISION_LOADED_AROUND_ENTITY(me))
+        or GetGameTimer() - t > 8000
+  N.FREEZE_ENTITY_POSITION(me, false)
+  N.DO_SCREEN_FADE_IN(800)
+  log("mabar: spawn di bandara")
+end
+
 ---------------------------------------------------------------- utama
 CreateThread(function()
   log("mabar: script jalan")
   if not chooseMode() then return end      -- Story Mode: mabar tidak aktif
+  spawnRoleplay(chooseGender())
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
   native.notify("mabar: menunggu teman")
