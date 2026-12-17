@@ -139,6 +139,9 @@ local UTILITY = {
       N.SET_PED_DEFAULT_COMPONENT_VARIATION(me())
       N.SET_MODEL_AS_NO_LONGER_NEEDED(model)
     end) },
+  aksi("Isi makan & minum", function()
+    if STATUS then STATUS.isi(); pesan = "Makan dan minum penuh" else pesan = "status.lua belum aktif" end
+  end),
   saklar("No Clip", "noclip", function(nyala)
     local e = yangDigerakkan()
     N.FREEZE_ENTITY_POSITION(e, nyala)
