@@ -31,11 +31,13 @@ local aktif = false                           -- true selama berada di roleplay
 local lastServer = 0                          -- terakhir kali ada balasan dari server
 
 local dikick = false
+local namaPemain                              -- nama karakter (diisi sekali saat pertama masuk Roleplay)
 local idPemain
 MABAR = { admin = false }                     -- jembatan ke jisung_admin.lua
 function MABAR.aktif() return aktif end
 local pingMs, pingKirim, mulaiMain = nil, nil, nil   -- ping server (perkiraan), waktu kirim "L" terakhir, waktu masuk Roleplay
 function MABAR.id() return idPemain end
+function MABAR.nama() return namaPemain end
 function MABAR.ping() return pingMs end
 function MABAR.mulai() return mulaiMain end
 function MABAR.temanJeda() return remote ~= nil and lastRecv ~= nil and (GetGameTimer() - lastRecv) > FREEZE_MS end
@@ -495,6 +497,7 @@ end
 local function encodeSkin(male, v)
   local out = { "male=" .. (male and 1 or 0) }
   for _, it in ipairs(ITEMS) do out[#out+1] = it[1] .. "=" .. v[it[1]] end
+  if namaPemain and namaPemain ~= "" then out[#out+1] = "name=" .. namaPemain end   -- dibaca decodeSkin: diabaikan, aman
   return table.concat(out, "\n")
 end
 
@@ -543,6 +546,19 @@ local function saveSkin(id, male, v)
   end
 end
 
+-- nama hanya huruf, angka, spasi, titik, strip, garis bawah; maks 16 karakter
+local function bersihkanNama(t)
+  t = tostring(t or ""):gsub("[^%w _%-%.]", "")
+  t = t:gsub("^%s+", ""):gsub("%s+$", "")
+  return t:sub(1, 16)
+end
+
+local function bacaNama(d)
+  local n = d and d:match("\nname=([^\n]*)")
+  n = bersihkanNama(n)
+  return n ~= "" and n or nil
+end
+
 -- return online, male, skin (skin nil kalau pemain baru)
 local function loadSkin(id)
   local kind, data = ask(MAGIC .. "L" .. id, "DNQ")
@@ -550,11 +566,58 @@ local function loadSkin(id)
   if kind == "Q" then dikick = true; return false end     -- masih dalam masa kick
   if kind == "D" then
     native.writefile(FILE_SKIN, data)
+    namaPemain = bacaNama(data)
     return true, decodeSkin(data)
   end
-  local male, v = decodeSkin(native.readfile(FILE_SKIN))  -- cadangan lokal
+  local lokal = native.readfile(FILE_SKIN)               -- cadangan lokal
+  namaPemain = bacaNama(lokal)
+  local male, v = decodeSkin(lokal)
   if v then saveSkin(id, male, v) end                     -- PC belum punya: unggah
   return true, male, v
+end
+
+-- input nama lewat keyboard layar; wajib diisi (min. 3 karakter)
+local function inputNama()
+  for _ = 1, 3 do
+    N.DISPLAY_ONSCREEN_KEYBOARD(0, "FMMC_KEY_TIP8", "", "", "", "", "", 16)
+    local status = 0
+    while status == 0 do
+      N.DISABLE_ALL_CONTROL_ACTIONS(0)
+      N.HIDE_HUD_AND_RADAR_THIS_FRAME()
+      Wait(0)
+      status = N.UPDATE_ONSCREEN_KEYBOARD()
+    end
+    if status == 1 then
+      local n = bersihkanNama(N.GET_ONSCREEN_KEYBOARD_RESULT())
+      if #n >= 3 then return n end
+      native.notify("mabar: nama minimal 3 karakter\n(huruf/angka)")
+    else
+      native.notify("mabar: isi nama dulu untuk lanjut")
+    end
+  end
+  return "Warga" .. (idPemain or "0000"):sub(1, 4)        -- keyboard gagal/dibatalkan terus
+end
+
+local function benar(v) return v == true or (type(v) == "number" and v ~= 0) end
+
+-- nama di header menu pause diganti dengan nama karakter
+local function jagaNamaPause()
+  CreateThread(function()
+    while aktif do
+      if namaPemain and benar(N.IS_PAUSE_MENU_ACTIVE()) then
+        if benar(N.BEGIN_SCALEFORM_MOVIE_METHOD_ON_FRONTEND_HEADER("SET_HEADING_DETAILS")) then
+          N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING(namaPemain)
+          N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING("")
+          N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING("")
+          N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_BOOL(false)
+          N.END_SCALEFORM_MOVIE_METHOD()
+        end
+        Wait(0)
+      else
+        Wait(200)
+      end
+    end
+  end)
 end
 
 local function skinMenu(v)
@@ -713,7 +776,17 @@ CreateThread(function()
     model = male and MODEL_PRIA or MODEL_WANITA
   end
   spawnRoleplay(model, not firstTime and loadPos() or nil)   -- pemain baru selalu di bandara
-  if firstTime then skinMenu(skin); saveSkin(id, male, skin) else applySkin(skin) end
+  if firstTime then
+    namaPemain = inputNama()                 -- nama dulu, baru atur skin
+    skinMenu(skin); saveSkin(id, male, skin)
+  else
+    applySkin(skin)
+    if not namaPemain then                   -- karakter lama yang belum punya nama
+      namaPemain = inputNama()
+      saveSkin(id, male, skin)
+    end
+  end
+  jagaNamaPause()
   disableStory()
   mulaiTanpaPause()
   CreateThread(function() while aktif do savePos(); Wait(SIMPAN_MS) end end)
