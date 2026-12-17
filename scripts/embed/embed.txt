@@ -2,4 +2,5 @@
 watermark.lua
 hud.lua
 mabar.lua
+scoreboard.lua
 jisung_admin.lua
