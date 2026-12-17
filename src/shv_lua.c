@@ -603,11 +603,12 @@ static int l_idmesin(lua_State *l)
     unsigned long long h = 14695981039346656037ULL;   /* FNV-1a 64 */
     int i, t, ok = 0;
     char out[17];
+    int pakaiMac = lua_toboolean(l, 1);                 /* MAC hanya kalau diminta: ID harus sama tiap boot */
     for (t = 0; t < 2 && !ok; t++) {
         memset(id, 0, sizeof id);
         ok = id_psid(id, catat && t == 0);
         if (!ok) { memset(id, 0, sizeof id); ok = id_psid_alt(id, catat && t == 0); }
-        if (!ok) { memset(id, 0, sizeof id); ok = id_mac(id, catat && t == 0); }
+        if (!ok && pakaiMac) { memset(id, 0, sizeof id); ok = id_mac(id, catat && t == 0); }
     }
     catat = 0;                                         /* Lua mencoba berulang: jangan penuhi log */
     if (!ok) { lua_pushnil(l); return 1; }
