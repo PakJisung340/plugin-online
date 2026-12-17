@@ -16,6 +16,7 @@
 #include "platform.h"
 #include "shv_core.h"
 #include "shv_lua.h"
+#include "mic.h"
 
 #include <stdio.h>
 
@@ -171,6 +172,7 @@ static void *init_thread(void *arg)
     snprintf(line, sizeof line, "hook dipasang setelah %u ms menunggu", waited_ms);
     plat_log(line);
     plat_notify("Scripthook aktif\nCoded by Said Awali");
+    mic_start();
 
     /* Pengawas: hook baru dipanggil setelah game masuk dunia (bukan saat loading), jadi tunggu cukup lama
      * sebelum curiga. 120 detik terlalu pendek dan memicu peringatan palsu. */
@@ -205,6 +207,7 @@ int attr_public plugin_load(int argc, const char *argv[])
 int attr_public plugin_unload(int argc, const char *argv[])
 {
     (void)argc; (void)argv;
+    mic_stop();
     shv_unhook_all();
     shv_lua_shutdown();
     return 0;
