@@ -32,12 +32,15 @@ local lastServer = 0                          -- terakhir kali ada balasan dari 
 
 local dikick = false
 local namaPemain                              -- nama karakter (diisi sekali saat pertama masuk Roleplay)
+local curMale, curSkin                        -- karakter saat ini (dipakai untuk menyimpan status ke PC)
+local statusAwal, statusNow                   -- {lapar=,haus=}: dari database PC / nilai terakhir
 local idPemain
 MABAR = { admin = false }                     -- jembatan ke jisung_admin.lua
 function MABAR.aktif() return aktif end
 local pingMs, pingKirim, mulaiMain = nil, nil, nil   -- ping server (perkiraan), waktu kirim "L" terakhir, waktu masuk Roleplay
 function MABAR.id() return idPemain end
 function MABAR.nama() return namaPemain end
+function MABAR.statusAwal() return statusAwal end
 function MABAR.ping() return pingMs end
 function MABAR.mulai() return mulaiMain end
 function MABAR.temanJeda() return remote ~= nil and lastRecv ~= nil and (GetGameTimer() - lastRecv) > FREEZE_MS end
@@ -505,6 +508,7 @@ local function encodeSkin(male, v)
   local out = { "male=" .. (male and 1 or 0) }
   for _, it in ipairs(ITEMS) do out[#out+1] = it[1] .. "=" .. v[it[1]] end
   if namaPemain and namaPemain ~= "" then out[#out+1] = "name=" .. namaPemain end   -- dibaca decodeSkin: diabaikan, aman
+  if statusNow then out[#out+1] = "lapar=" .. statusNow.lapar; out[#out+1] = "haus=" .. statusNow.haus end
   return table.concat(out, "\n")
 end
 
@@ -544,6 +548,7 @@ local function ask(msg, want)
 end
 
 local function saveSkin(id, male, v)
+  curMale, curSkin = male, v
   local data = encodeSkin(male, v)
   native.writefile(FILE_SKIN, data)                      -- cadangan di PS4
   if ask(MAGIC .. "W" .. id .. "\n" .. data, "K") then
@@ -566,6 +571,21 @@ local function bacaNama(d)
   return n ~= "" and n or nil
 end
 
+local function bacaStatus(d)
+  local l = d and tonumber(d:match("\nlapar=(%d+)"))
+  local h = d and tonumber(d:match("\nhaus=(%d+)"))
+  if l and h then return { lapar = math.min(l, 100), haus = math.min(h, 100) } end
+end
+
+-- simpan lapar/haus ke database PC (satu paket "W" bersama data karakter), tanpa menunggu balasan
+function MABAR.simpanStatus(lapar, haus)
+  statusNow = { lapar = math.floor(lapar + 0.5), haus = math.floor(haus + 0.5) }
+  if not (aktif and curSkin and idPemain) then return end
+  local data = encodeSkin(curMale, curSkin)
+  native.writefile(FILE_SKIN, data)                      -- cadangan di PS4
+  native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. data)
+end
+
 -- return online, male, skin (skin nil kalau pemain baru)
 local function loadSkin(id)
   local kind, data = ask(MAGIC .. "L" .. id, "DNQ")
@@ -574,10 +594,12 @@ local function loadSkin(id)
   if kind == "D" then
     native.writefile(FILE_SKIN, data)
     namaPemain = bacaNama(data)
+    statusAwal = bacaStatus(data)
     return true, decodeSkin(data)
   end
   local lokal = native.readfile(FILE_SKIN)               -- cadangan lokal
   namaPemain = bacaNama(lokal)
+  statusAwal = bacaStatus(lokal)
   local male, v = decodeSkin(lokal)
   if v then saveSkin(id, male, v) end                     -- PC belum punya: unggah
   return true, male, v
@@ -774,6 +796,7 @@ CreateThread(function()
     native.notify("mabar: server mati\nkamu tetap di story mode")
     return
   end
+  curMale, curSkin = male, skin
   aktif = true
   mulaiMain = GetGameTimer()
   local firstTime = skin == nil
