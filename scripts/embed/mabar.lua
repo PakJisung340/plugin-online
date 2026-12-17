@@ -311,11 +311,164 @@ local function disableStory()
   end)
 end
 
+---------------------------------------------------------------- menu skin (gaya esx_skin)
+local FILE_SKIN = "mabar_skin"
+
+-- { kunci, label, default, min, maks (angka/fungsi), jarak kamera, tinggi kamera }
+local function last(n) return function() return math.max(n() - 1, 0) end end
+local function drawables(c) return last(function() return N.GET_NUMBER_OF_PED_DRAWABLE_VARIATIONS(N.PLAYER_PED_ID(), c) end) end
+local function propmax(c) return last(function() return N.GET_NUMBER_OF_PED_PROP_DRAWABLE_VARIATIONS(N.PLAYER_PED_ID(), c) end) end
+local function textures(c, key) return function(v)
+  return math.max(N.GET_NUMBER_OF_PED_TEXTURE_VARIATIONS(N.PLAYER_PED_ID(), c, v[key]) - 1, 0) end end
+
+local ITEMS = {
+  {"face",      "Wajah ibu",          0, 0, 45, 0.7, 0.65},
+  {"face2",     "Wajah ayah",         0, 0, 45, 0.7, 0.65},
+  {"mix",       "Kemiripan ayah %",  50, 0, 100, 0.7, 0.65},
+  {"skin",      "Warna kulit",        0, 0, 45, 0.7, 0.65},
+  {"hair_1",    "Rambut",             0, 0, drawables(2), 0.7, 0.65},
+  {"hair_2",    "Variasi rambut",     0, 0, textures(2, "hair_1"), 0.7, 0.65},
+  {"hair_c1",   "Warna rambut",       0, 0, 63, 0.7, 0.65},
+  {"hair_c2",   "Highlight rambut",   0, 0, 63, 0.7, 0.65},
+  {"eye",       "Warna mata",         0, 0, 31, 0.5, 0.68},
+  {"brow",      "Alis",               0, 0, 33, 0.6, 0.68},
+  {"beard",     "Jenggot (-1 = tanpa)", -1, -1, 28, 0.6, 0.65},
+  {"age",       "Kerutan (-1 = tanpa)", -1, -1, 14, 0.6, 0.65},
+  {"lipstick",  "Lipstik (-1 = tanpa)", -1, -1, 9, 0.6, 0.63},
+  {"tshirt_1",  "Kaus dalam",        15, 0, drawables(8), 1.2, 0.25},
+  {"tshirt_2",  "Warna kaus",         0, 0, textures(8, "tshirt_1"), 1.2, 0.25},
+  {"torso_1",   "Baju / jaket",       0, 0, drawables(11), 1.2, 0.25},
+  {"torso_2",   "Warna baju",         0, 0, textures(11, "torso_1"), 1.2, 0.25},
+  {"arms",      "Lengan",             0, 0, drawables(3), 1.2, 0.25},
+  {"pants_1",   "Celana",             0, 0, drawables(4), 1.3, -0.4},
+  {"pants_2",   "Warna celana",       0, 0, textures(4, "pants_1"), 1.3, -0.4},
+  {"shoes_1",   "Sepatu",             0, 0, drawables(6), 1.0, -0.8},
+  {"shoes_2",   "Warna sepatu",       0, 0, textures(6, "shoes_1"), 1.0, -0.8},
+  {"mask_1",    "Topeng",             0, 0, drawables(1), 0.8, 0.65},
+  {"bags_1",    "Tas",                0, 0, drawables(5), 1.6, 0.1},
+  {"chain_1",   "Kalung / dasi",      0, 0, drawables(7), 1.0, 0.4},
+  {"helmet_1",  "Topi (-1 = tanpa)", -1, -1, propmax(0), 0.8, 0.7},
+  {"glasses_1", "Kacamata (-1 = tanpa)", -1, -1, propmax(1), 0.6, 0.68},
+}
+
+local function defaults()
+  local v = {}
+  for _, it in ipairs(ITEMS) do v[it[1]] = it[3] end
+  return v
+end
+
+local function applySkin(v)
+  local p = N.PLAYER_PED_ID()
+  N.SET_PED_HEAD_BLEND_DATA(p, v.face, v.face2, 0, v.skin, v.skin, 0, v.mix/100.0, v.mix/100.0, 0.0, false)
+  local function comp(c, d, t) N.SET_PED_COMPONENT_VARIATION(p, c, d, t or 0, 2) end
+  comp(2, v.hair_1, v.hair_2); comp(8, v.tshirt_1, v.tshirt_2); comp(11, v.torso_1, v.torso_2)
+  comp(3, v.arms); comp(4, v.pants_1, v.pants_2); comp(6, v.shoes_1, v.shoes_2)
+  comp(1, v.mask_1); comp(5, v.bags_1); comp(7, v.chain_1)
+  N.SET_PED_HAIR_TINT(p, v.hair_c1, v.hair_c2)
+  N.SET_HEAD_BLEND_EYE_COLOR(p, v.eye)
+  local function overlay(id, i, colorType)
+    N.SET_PED_HEAD_OVERLAY(p, id, i < 0 and 255 or i, 1.0)
+    if colorType then N.SET_PED_HEAD_OVERLAY_TINT(p, id, colorType, colorType == 1 and v.hair_c1 or 0, 0) end
+  end
+  overlay(2, v.brow, 1); overlay(1, v.beard, 1); overlay(3, v.age); overlay(8, v.lipstick, 2)
+  for prop, value in pairs({ [0] = v.helmet_1, [1] = v.glasses_1 }) do
+    if value < 0 then N.CLEAR_PED_PROP(p, prop) else N.SET_PED_PROP_INDEX(p, prop, value, 0, true) end
+  end
+end
+
+local function saveSkin(male, v)
+  local out = { "male=" .. (male and 1 or 0) }
+  for _, it in ipairs(ITEMS) do out[#out+1] = it[1] .. "=" .. v[it[1]] end
+  if not native.writefile(FILE_SKIN, table.concat(out, "\n")) then
+    native.notify("mabar: skin gagal disimpan"); log("mabar: gagal menulis " .. FILE_SKIN)
+  end
+end
+
+local function loadSkin()
+  local d = native.readfile(FILE_SKIN)
+  if not d then return nil end
+  local v, male = defaults(), d:match("male=(%d)")
+  if not male then return nil end
+  for k, n in d:gmatch("([%w_]+)=(%-?%d+)") do if v[k] then v[k] = math.tointeger(tonumber(n)) end end
+  return male == "1", v
+end
+
+local function skinMenu(v)
+  local me = N.PLAYER_PED_ID()
+  local sel, opened, hold = 1, GetGameTimer(), 0
+  local angle = N.GET_ENTITY_HEADING(me) + 90.0          -- di depan karakter
+  N.FREEZE_ENTITY_POSITION(me, true)
+  local x, y, z = N.GET_ENTITY_COORDS(me, true)
+  local cam = N.CREATE_CAM_WITH_PARAMS("DEFAULT_SCRIPTED_CAMERA", x, y, z, 0.0, 0.0, 0.0, 45.0, true, 2)
+  N.RENDER_SCRIPT_CAMS(true, true, 500, true, true)
+  applySkin(v)
+
+  while true do
+    N.DISABLE_ALL_CONTROL_ACTIONS(0)
+    N.HIDE_HUD_AND_RADAR_THIS_FRAME()
+    local function pressed(c) return N.IS_DISABLED_CONTROL_JUST_PRESSED(0, c) end
+
+    if pressed(172) then sel = (sel - 2) % #ITEMS + 1 end
+    if pressed(173) then sel = sel % #ITEMS + 1 end
+
+    local it = ITEMS[sel]
+    local max = type(it[5]) == "function" and it[5](v) or it[5]
+    local dir = 0
+    if N.IS_DISABLED_CONTROL_PRESSED(0, 174) then dir = -1 end
+    if N.IS_DISABLED_CONTROL_PRESSED(0, 175) then dir = 1 end
+    if dir == 0 then hold = 0
+    elseif hold == 0 or GetGameTimer() > hold then       -- tahan untuk geser cepat
+      hold = GetGameTimer() + (hold == 0 and 350 or 90)
+      local n = v[it[1]] + dir
+      if n > max then n = it[4] elseif n < it[4] then n = max end
+      v[it[1]] = n
+      -- ganti model barang: warnanya kembali ke 0
+      local tex = ({ hair_1="hair_2", tshirt_1="tshirt_2", torso_1="torso_2", pants_1="pants_2", shoes_1="shoes_2" })[it[1]]
+      if tex then v[tex] = 0 end
+      applySkin(v)
+    end
+
+    -- L1/R1 memutar kamera
+    if N.IS_DISABLED_CONTROL_PRESSED(0, 205) then angle = angle - 2.0 end
+    if N.IS_DISABLED_CONTROL_PRESSED(0, 206) then angle = angle + 2.0 end
+    local a = math.rad(angle)
+    N.SET_CAM_COORD(cam, x + math.cos(a)*it[6], y + math.sin(a)*it[6], z + it[7])
+    N.POINT_CAM_AT_COORD(cam, x, y, z + it[7])
+
+    N.DRAW_RECT(0.17, 0.5, 0.28, 0.72, 15, 15, 15, 210)
+    text("PENGATURAN SKIN", 0.17, 0.16, 0.7, 255)
+    local first = math.max(1, math.min(sel - 5, #ITEMS - 10))
+    for i = first, math.min(first + 10, #ITEMS) do
+      local row, yy = ITEMS[i], 0.245 + (i - first) * 0.049
+      local on = i == sel
+      if on then N.DRAW_RECT(0.17, yy + 0.018, 0.27, 0.045, 240, 240, 240, 255) end
+      text(row[2] .. "   < " .. v[row[1]] .. " >", 0.17, yy, 0.38, on and 10 or 230)
+    end
+    text("Atas/bawah: pilih   Kiri/kanan: ubah   L1/R1: putar   X: simpan", 0.5, 0.93, 0.38, 255)
+
+    if GetGameTimer() - opened > 600 and pressed(201) then break end
+    Wait(0)
+  end
+
+  N.RENDER_SCRIPT_CAMS(false, true, 500, true, true)
+  N.DESTROY_CAM(cam, false)
+  N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), false)
+end
+
 ---------------------------------------------------------------- utama
 CreateThread(function()
   log("mabar: script jalan")
   if not chooseMode() then return end      -- Story Mode: mabar tidak aktif
-  spawnRoleplay(chooseGender())
+  local male, skin = loadSkin()
+  local firstTime = skin == nil
+  local model
+  if firstTime then
+    model = chooseGender(); male, skin = model == MODEL_PRIA, defaults()
+  else
+    model = male and MODEL_PRIA or MODEL_WANITA
+  end
+  spawnRoleplay(model)
+  if firstTime then skinMenu(skin); saveSkin(male, skin) else applySkin(skin) end
   disableStory()
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
