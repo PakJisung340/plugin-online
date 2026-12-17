@@ -76,12 +76,22 @@ local function dist(ax, ay, az, bx, by, bz)
 end
 
 ---------------------------------------------------------------- jalanan kosong
+local lastBersih = 0
 local function emptyFrame()
   N.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.0)
   N.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.0)
   N.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.0)
   N.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.0)
   N.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.0, 0.0)
+  -- pengganda kepadatan hanya mencegah NPC BARU; mobil yang sudah terlanjur muncul (area baru yang
+  -- ter-stream saat kamu berpindah) harus dihapus. Sapu sekitar pemain tiap 2 detik.
+  local t = GetGameTimer()
+  if t - lastBersih >= 2000 then
+    lastBersih = t
+    local x, y, z = N.GET_ENTITY_COORDS(N.PLAYER_PED_ID(), true)
+    N.CLEAR_AREA_OF_VEHICLES(x, y, z, 250.0, false, false, false, false, false, false)
+    N.CLEAR_AREA_OF_PEDS(x, y, z, 250.0, 1)
+  end
 end
 
 local function emptyOnce()
@@ -90,6 +100,9 @@ local function emptyOnce()
   N.SET_RANDOM_BOATS(false)
   N.SET_RANDOM_TRAINS(false)
   N.SET_CREATE_RANDOM_COPS(false)
+  N.SET_ALL_VEHICLE_GENERATORS_ACTIVE(false)      -- mobil parkir dari generator
+  N.SET_VEHICLE_POPULATION_BUDGET(0)
+  N.SET_PED_POPULATION_BUDGET(0)
   N.DELETE_ALL_TRAINS()
   N.CLEAR_AREA_OF_VEHICLES(x, y, z, 1000.0, false, false, false, false, false, false)
   N.CLEAR_AREA_OF_PEDS(x, y, z, 1000.0, 1)
