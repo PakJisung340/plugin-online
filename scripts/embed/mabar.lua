@@ -400,6 +400,7 @@ local function disableStory()
     while aktif do
       N.DISABLE_CONTROL_ACTION(0, 19, true)
       N.DISABLE_CONTROL_ACTION(0, 27, true)
+      N.DISABLE_CONTROL_ACTION(0, 244, true)   -- interaction menu (tombol trackpad)
       Wait(0)
     end
   end)
