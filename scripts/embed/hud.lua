@@ -1094,6 +1094,7 @@ local function drawHud(ped, inVeh, veh)
     if armor < 0 or armor > 100 then armor = clamp01(armor / 100) * 100 end
     dbgHp, dbgMax, dbgArmor = hp, maxhp, armor
     local hpT   = clamp01((hp - 100) / (maxhp - 100))
+    if KEMATIAN and KEMATIAN.sekarat then hpT = 0.0 end          -- sekarat: bar darah kosong total
     local arT   = clamp01(armor / 100)
 
     -- di bawah air: tampilkan sisa napas (oksigen) menggantikan armor.
