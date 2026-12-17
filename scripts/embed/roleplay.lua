@@ -566,25 +566,6 @@ local function decodeSkin(d)
 end
 
 ---------------------------------------------------------------- database pemain di PC
--- ID dibuat SEKALI per PS4 lalu tidak pernah berubah; relay.py memakainya sebagai kunci di players.json.
--- Disimpan di DUA tempat (folder Roleplay dan folder cinema). Selama salah satu masih ada, ID yang sama
--- dipakai dan file yang hilang ditulis ulang. ID baru dibuat hanya kalau kedua file memang tidak ada.
-local function idSah(x) return type(x) == "string" and #x == 16 and x:match("^%x+$") ~= nil end
-
-local function playerId()
-  local a = native.readfile("mabar_id")          -- /data/GoldHEN/Roleplay/mabar_id.txt (file asli, jangan diganti nama)
-  local b = native.readfile("id_cadangan")       -- /data/GoldHEN/scripthook/cinema/id_cadangan.txt
-  local id = idSah(a) and a or (idSah(b) and b or nil)
-  if not id then
-    math.randomseed(math.random(1, 1000000000) + GetGameTimer())
-    id = string.format("%08x%08x", math.random(0, 0x7FFFFFFF), math.random(0, 0x7FFFFFFF))
-    log("roleplay: ID pemain baru dibuat " .. id)
-  end
-  if a ~= id and not native.writefile("mabar_id", id) then log("roleplay: gagal menulis mabar_id") end
-  if b ~= id and not native.writefile("id_cadangan", id) then log("roleplay: gagal menulis id_cadangan") end
-  return id
-end
-
 -- kirim lalu tunggu balasan; diulang karena UDP bisa hilang
 local function ask(msg, want)
   for _ = 1, 8 do
@@ -598,6 +579,20 @@ local function ask(msg, want)
       Wait(0)
     end
   end
+  return nil
+end
+
+-- ID pemain dibuat dan disimpan di DATABASE SERVER (relay.py, ids.json), bukan di PS4: server mengenali
+-- PS4 dari alamat IP-nya, jadi ID tetap sama selama PS4 memakai IP yang sama.
+-- File mabar_id lama (kalau ada) hanya dikirim sebagai petunjuk supaya ID lama tidak hilang saat pindah ke
+-- sistem baru; script tidak menulis file ID apa pun lagi.
+local function idSah(x) return type(x) == "string" and #x == 16 and x:match("^%x+$") ~= nil end
+
+local function ambilId()
+  local lama = native.readfile("mabar_id")
+  local hint = idSah(lama) and lama:lower() or ""
+  local kind, id = ask(MAGIC .. "I" .. hint, "I")
+  if kind and idSah(id) then return id:lower() end
   return nil
 end
 
@@ -840,9 +835,15 @@ CreateThread(function()
   end
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("roleplay: socket gagal\n" .. tostring(err)); return end
-  local id = playerId()
-  idPemain = id
   native.notify("roleplay: menghubungi server...")
+  local id = ambilId()
+  if not id then
+    native.udp_close()
+    log("roleplay: server mati, tetap di story mode")
+    native.notify("roleplay: server mati\nkamu tetap di story mode")
+    return
+  end
+  idPemain = id
   local online, male, skin = loadSkin(id)
   if not online then
     native.udp_close()
