@@ -50,7 +50,7 @@ local function gambar()
   teks("Status", 0.65, yh - 0.012, 0.36, 200, 200, 200)
 
   local y = yh + 0.03
-  teks("Kamu",                       0.33, y, 0.38, 255, 255, 255)
+  teks(MABAR.nama() or "Kamu",        0.33, y, 0.38, 255, 255, 255)
   teks(tostring(MABAR.id() or "-"),  0.50, y, 0.38, 255, 255, 255)
   teks("Online",                     0.65, y, 0.38, 120, 255, 120)
   if ada then
