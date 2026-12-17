@@ -75,6 +75,8 @@ ROLEPLAY.perintah = function(isi)
   elseif cmd == "time" and tonumber(a) then aturJam(math.tointeger(tonumber(a)))
   elseif cmd == "blackout" then N.SET_ARTIFICIAL_LIGHTS_STATE(a == "1")
   elseif cmd == "freezetime" then N.PAUSE_CLOCK(a == "1")
+  elseif cmd == "setjob" and tonumber(a) then
+    if JOB and JOB.setJob then JOB.setJob(a, true) end        -- job whitelist ditetapkan admin
   end
 end
 
@@ -100,6 +102,16 @@ local function keTeman(cmd)
   if not ROLEPLAY.teman() then pesan = "Teman belum ada"; return end
   ROLEPLAY.kirim(cmd)
   pesan = "Terkirim"
+end
+
+-- submenu daftar job (nama diambil dari job.lua); kirim(id) dipanggil saat dipilih, 0 = pengangguran
+local function menuAturJob(kirim)
+  local m = {}
+  for i = 1, (JOB and JOB.jumlah and JOB.jumlah() or 0) do
+    m[#m+1] = aksi(JOB.namaJob(i), function() kirim(i) end)
+  end
+  m[#m+1] = aksi("Pengangguran", function() kirim(0) end)
+  return m
 end
 
 local KENDARAAN = {
@@ -133,6 +145,9 @@ local KENDARAAN = {
 
 local UTILITY = {
   { "Menu kendaraan", KENDARAAN },
+  { "Atur job sendiri", menuAturJob(function(i)
+      if JOB and JOB.setJob and JOB.setJob(i, false) then pesan = "Job diatur" else pesan = "job.lua belum aktif" end
+    end) },
   { "Ganti skin", daftar(SKIN, function(nama)
       local model = muat(nama)
       if not model then pesan = "Model gagal dimuat"; return end
@@ -216,6 +231,7 @@ local TEMAN = {
   aksi("Slay", function() keTeman("kill") end),
   aksi("Slap", function() keTeman("slap") end),
   { "Beri senjata", daftar(SENJATA, function(s) keTeman("weapon " .. s) end) },
+  { "Atur job (whitelist)", menuAturJob(function(i) keTeman("setjob " .. i) end) },
   aksi("Kick", function()
     if ROLEPLAY.teman() then ROLEPLAY.kick(); pesan = "Terkirim" else pesan = "Teman belum ada" end
   end),
