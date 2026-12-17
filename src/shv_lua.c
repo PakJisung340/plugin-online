@@ -534,6 +534,8 @@ static int l_udp_close(lua_State *l) { (void)l; net_close(); return 0; }
 
 /* native.ptt() -> true selama klik trackpad kanan ditahan */
 static int l_ptt(lua_State *l) { lua_pushboolean(l, mic_ptt()); return 1; }
+/* native.micaktif(bool): nyalakan/matikan mic, dipanggil roleplay.lua saat masuk/keluar Roleplay */
+static int l_micaktif(lua_State *l) { mic_set_aktif(lua_toboolean(l, 1)); return 0; }
 
 int shv_lua_init(void)
 {
@@ -548,7 +550,7 @@ int shv_lua_init(void)
         { "peek", l_peek }, { "poke", l_poke }, { "joaat", l_joaat }, { "notify", l_notify },
         { "writefile", l_writefile }, { "readfile", l_readfile }, { "crashlog", l_crashlog }, { "meminfo", l_meminfo },
         { "udp_open", l_udp_open }, { "udp_send", l_udp_send }, { "udp_recv", l_udp_recv }, { "udp_close", l_udp_close },
-        { "ptt", l_ptt }, { "modules", l_modules },
+        { "ptt", l_ptt }, { "micaktif", l_micaktif }, { "modules", l_modules },
         { NULL, NULL }
     };
     char *list = NULL; size_t len = 0;
