@@ -1,0 +1,7 @@
+/* Uji mikrofon dengan push-to-talk: klik trackpad sisi KANAN. Hasil di roleplay.log. */
+#ifndef SHV_MIC_H
+#define SHV_MIC_H
+void mic_start(void);
+void mic_stop(void);
+int  mic_ptt(void);   /* 1 selama push-to-talk ditahan */
+#endif

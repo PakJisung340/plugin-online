@@ -1,0 +1,318 @@
+-- jisung_admin.lua: menu jisung_admin versi PS4. Buka: L1 + X.
+-- Hanya untuk admin di server.cfg (PC). Aksi ke teman diteruskan relay.py.
+
+local N = Native
+
+local CUACA = { "EXTRASUNNY", "CLEAR", "NEUTRAL", "SMOG", "FOGGY", "OVERCAST", "CLOUDS", "CLEARING",
+  "RAIN", "THUNDER", "SNOW", "BLIZZARD", "SNOWLIGHT", "XMAS", "HALLOWEEN" }
+local JAM = { 6, 9, 12, 15, 18, 21, 0 }
+local SENJATA = { "appistol", "assaultrifle", "bullpupshotgun", "carbinerifle", "combatpistol", "compactrifle",
+  "revolver", "heavysniper", "heavysniper_mk2", "hominglauncher", "machinepistol", "microsmg", "minismg",
+  "molotov", "pistol", "pistol50", "pumpshotgun", "smg", "sniperrifle", "specialcarbine", "stungun" }
+local MOBIL = { "adder", "zentorno", "t20", "sultan", "bati", "sanchez", "police", "buzzard" }
+local SKIN = { "mp_m_freemode_01", "mp_f_freemode_01", "a_m_y_hipster_01", "s_m_y_cop_01", "u_m_y_zombie_01", "a_c_husky" }
+local OBJEK = { "prop_barrier_work05", "prop_roadcone02a", "prop_mp_ramp_02", "prop_bench_01a", "prop_beach_fire" }
+
+local on = {}          -- tombol nyala/mati
+local pesan = ""
+local mobilKu
+
+local function me() return N.PLAYER_PED_ID() end
+local function mobil()
+  if N.IS_PED_IN_ANY_VEHICLE(me(), false) then return N.GET_VEHICLE_PED_IS_IN(me(), false) end
+end
+local function yangDigerakkan() return mobil() or me() end
+
+local function muat(nama)
+  local model = native.joaat(nama)
+  if not N.IS_MODEL_IN_CDIMAGE(model) then return nil end
+  N.REQUEST_MODEL(model)
+  local t = GetGameTimer()
+  while not N.HAS_MODEL_LOADED(model) do
+    if GetGameTimer() - t > 5000 then return nil end
+    Wait(0)
+  end
+  return model
+end
+
+local function pindah(x, y, z)
+  N.SET_ENTITY_COORDS_NO_OFFSET(yangDigerakkan(), x, y, z, false, false, false)
+end
+
+local function pulihkan()
+  N.SET_ENTITY_HEALTH(me(), N.GET_ENTITY_MAX_HEALTH(me()))
+end
+
+local function hidupkan()
+  if not N.IS_ENTITY_DEAD(me()) then pulihkan(); return end
+  local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+  N.NETWORK_RESURRECT_LOCAL_PLAYER(x, y, z, N.GET_ENTITY_HEADING(me()), true, false)
+end
+
+local function beriSenjata(nama)
+  N.GIVE_WEAPON_TO_PED(me(), native.joaat("weapon_" .. nama), 250, false, true)
+end
+
+local function aturCuaca(nama) N.SET_WEATHER_TYPE_NOW_PERSIST(nama) end
+local function aturJam(h) N.SET_CLOCK_TIME(h, 0, 0) end
+
+-- perintah yang datang dari admin lain (relay.py sudah memeriksa bahwa pengirimnya admin)
+ROLEPLAY.perintah = function(isi)
+  if not ROLEPLAY.aktif() then return end
+  local cmd, a, b, c = table.unpack((function()
+    local t = {}
+    for w in isi:gmatch("%S+") do t[#t+1] = w end
+    return t
+  end)())
+  if cmd == "freeze" then on.dibekukan = a == "1"; N.FREEZE_ENTITY_POSITION(yangDigerakkan(), on.dibekukan)
+  elseif cmd == "bring" and tonumber(a) and tonumber(b) and tonumber(c) then pindah(tonumber(a), tonumber(b), tonumber(c))
+  elseif cmd == "heal" then pulihkan()
+  elseif cmd == "revive" then hidupkan()
+  elseif cmd == "kill" then N.SET_ENTITY_HEALTH(me(), 0)
+  elseif cmd == "slap" then N.APPLY_FORCE_TO_ENTITY(me(), 1, 0.0, 0.0, 12.0, 0.0, 0.0, 0.0, 0, false, true, true, false, true)
+  elseif cmd == "weapon" and a then beriSenjata(a)
+  elseif cmd == "weather" and a then aturCuaca(a)
+  elseif cmd == "time" and tonumber(a) then aturJam(math.tointeger(tonumber(a)))
+  elseif cmd == "blackout" then N.SET_ARTIFICIAL_LIGHTS_STATE(a == "1")
+  elseif cmd == "freezetime" then N.PAUSE_CLOCK(a == "1")
+  end
+end
+
+---------------------------------------------------------------- isi menu
+local function aksi(label, fn) return { label, fn } end
+
+local function daftar(isi, fn)
+  local m = {}
+  for _, v in ipairs(isi) do m[#m+1] = aksi(tostring(v), function() fn(v) end) end
+  return m
+end
+
+local function saklar(label, key, ubah)
+  return { label, function()
+    on[key] = not on[key]
+    if ubah then ubah(on[key]) end
+  end, key = key }
+end
+
+local function dunia(cmd, nilai) ROLEPLAY.kirim(cmd .. " " .. nilai) end   -- samakan di teman
+
+local function keTeman(cmd)
+  if not ROLEPLAY.teman() then pesan = "Teman belum ada"; return end
+  ROLEPLAY.kirim(cmd)
+  pesan = "Terkirim"
+end
+
+local KENDARAAN = {
+  { "Munculkan mobil", daftar(MOBIL, function(nama)
+      local model = muat(nama)
+      if not model then pesan = "Model gagal dimuat"; return end
+      local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+      mobilKu = N.CREATE_VEHICLE(model, x, y, z, N.GET_ENTITY_HEADING(me()), false, false, false)
+      N.SET_ENTITY_AS_MISSION_ENTITY(mobilKu, true, true)   -- supaya tidak ikut disapu pembersih traffic
+      N.SET_PED_INTO_VEHICLE(me(), mobilKu, -1)
+      N.SET_MODEL_AS_NO_LONGER_NEEDED(model)
+    end) },
+  aksi("Perbaiki", function() local v = mobil(); if v then N.SET_VEHICLE_FIXED(v); N.SET_VEHICLE_ENGINE_ON(v, true, true, false) end end),
+  aksi("Bersihkan", function() local v = mobil(); if v then N.SET_VEHICLE_DIRT_LEVEL(v, 0.0) end end),
+  aksi("Max performa", function()
+    local v = mobil(); if not v then return end
+    N.SET_VEHICLE_MOD_KIT(v, 0)
+    for _, t in ipairs({ 11, 12, 13, 15, 16 }) do N.SET_VEHICLE_MOD(v, t, N.GET_NUM_VEHICLE_MODS(v, t) - 1, false) end
+    N.TOGGLE_VEHICLE_MOD(v, 18, true)
+  end),
+  aksi("Max semua tuning", function()
+    local v = mobil(); if not v then return end
+    N.SET_VEHICLE_MOD_KIT(v, 0)
+    for t = 0, 16 do
+      local n = N.GET_NUM_VEHICLE_MODS(v, t)
+      if n > 0 then N.SET_VEHICLE_MOD(v, t, n - 1, false) end
+    end
+    N.TOGGLE_VEHICLE_MOD(v, 18, true)
+  end),
+}
+
+local UTILITY = {
+  { "Menu kendaraan", KENDARAAN },
+  { "Ganti skin", daftar(SKIN, function(nama)
+      local model = muat(nama)
+      if not model then pesan = "Model gagal dimuat"; return end
+      N.SET_PLAYER_MODEL(N.PLAYER_ID(), model)
+      N.SET_PED_DEFAULT_COMPONENT_VARIATION(me())
+      N.SET_MODEL_AS_NO_LONGER_NEEDED(model)
+    end) },
+  aksi("Isi makan & minum", function()
+    if STATUS then STATUS.isi(); pesan = "Makan dan minum penuh" else pesan = "status.lua belum aktif" end
+  end),
+  saklar("No Clip", "noclip", function(nyala)
+    local e = yangDigerakkan()
+    N.FREEZE_ENTITY_POSITION(e, nyala)
+    N.SET_ENTITY_COLLISION(e, not nyala, not nyala)
+  end),
+  aksi("Teleport ke waypoint", function()
+    local blip = N.GET_FIRST_BLIP_INFO_ID(8)
+    if not N.DOES_BLIP_EXIST(blip) then pesan = "Pasang waypoint dulu"; return end
+    local x, y = N.GET_BLIP_INFO_ID_COORD(blip)
+    local e, out, z = yangDigerakkan(), native.alloc(4), nil
+    N.FREEZE_ENTITY_POSITION(e, true)
+    for h = 1000, 0, -50 do           -- cari ketinggian sampai tanah termuat
+      pindah(x, y, h + 0.0)
+      N.REQUEST_COLLISION_AT_COORD(x, y, h + 0.0)
+      Wait(50)
+      if N.GET_GROUND_Z_FOR_3D_COORD(x, y, h + 0.0, out, false) then z = native.peek(out, "f32"); break end
+    end
+    native.free(out)
+    pindah(x, y, (z or 200.0) + 1.0)
+    N.FREEZE_ENTITY_POSITION(e, false)
+  end),
+  aksi("Bunuh diri", function() N.SET_ENTITY_HEALTH(me(), 0) end),
+  aksi("Revive", hidupkan),
+  aksi("Heal", pulihkan),
+  aksi("Armor", function() N.SET_PED_ARMOUR(me(), 100) end),
+  { "Ambil senjata", daftar(SENJATA, beriSenjata) },
+  aksi("Isi peluru senjata", function()
+    N.ADD_AMMO_TO_PED(me(), N.GET_SELECTED_PED_WEAPON(me()), 1000)
+  end),
+  saklar("Peluru tak habis", "peluru", function(v) N.SET_PED_INFINITE_AMMO_CLIP(me(), v) end),
+  saklar("Stamina tak habis", "stamina", function(v) JISUNG_INF_STAMINA = v end),   -- dibaca hud.lua
+  saklar("God Mode", "god", function(v)
+    N.SET_PLAYER_INVINCIBLE(N.PLAYER_ID(), v); N.SET_ENTITY_INVINCIBLE(me(), v)
+  end),
+  saklar("Tidak terlihat", "gaib", function(v) N.SET_ENTITY_VISIBLE(me(), not v, false) end),
+  saklar("Tampilkan koordinat", "koordinat"),
+}
+
+local DUNIA = {
+  { "Cuaca", daftar(CUACA, function(c) aturCuaca(c); dunia("weather", c) end) },
+  { "Jam", daftar(JAM, function(h) aturJam(h); dunia("time", h) end) },
+  saklar("Blackout", "blackout", function(v) N.SET_ARTIFICIAL_LIGHTS_STATE(v); dunia("blackout", v and 1 or 0) end),
+  saklar("Bekukan waktu", "waktu", function(v) N.PAUSE_CLOCK(v); dunia("freezetime", v and 1 or 0) end),
+  { "Munculkan objek", daftar(OBJEK, function(nama)
+      local model = muat(nama)
+      if not model then pesan = "Model gagal dimuat"; return end
+      local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+      local h = math.rad(N.GET_ENTITY_HEADING(me()))
+      N.CREATE_OBJECT(model, x - math.sin(h) * 3.0, y + math.cos(h) * 3.0, z - 1.0, false, false, true)
+      N.SET_MODEL_AS_NO_LONGER_NEEDED(model)
+    end) },
+  { "Hapus kendaraan", daftar({ 5, 20, 50, 100 }, function(r)
+      local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+      N.CLEAR_AREA_OF_VEHICLES(x, y, z, r + 0.0, false, false, false, false, false, false)
+    end) },
+}
+
+local TEMAN = {
+  aksi("Datangi (goto)", function()
+    local t = ROLEPLAY.teman()
+    if t then pindah(t.x + 2.0, t.y, t.z + 0.5) else pesan = "Teman belum ada" end
+  end),
+  aksi("Tarik ke sini (bring)", function()
+    local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+    keTeman(string.format("bring %.2f %.2f %.2f", x + 2.0, y, z + 0.5))
+  end),
+  aksi("Bekukan", function() keTeman("freeze 1") end),
+  aksi("Lepaskan", function() keTeman("freeze 0") end),
+  aksi("Heal", function() keTeman("heal") end),
+  aksi("Revive", function() keTeman("revive") end),
+  aksi("Slay", function() keTeman("kill") end),
+  aksi("Slap", function() keTeman("slap") end),
+  { "Beri senjata", daftar(SENJATA, function(s) keTeman("weapon " .. s) end) },
+  aksi("Kick", function()
+    if ROLEPLAY.teman() then ROLEPLAY.kick(); pesan = "Terkirim" else pesan = "Teman belum ada" end
+  end),
+}
+
+local UTAMA = { { "Player List (teman)", TEMAN }, { "Utility Menu", UTILITY }, { "World Menu", DUNIA } }
+
+---------------------------------------------------------------- tampilan dan tombol
+local function teks(s, x, y, skala, warna)
+  N.SET_TEXT_FONT(4)
+  N.SET_TEXT_SCALE(skala, skala)
+  N.SET_TEXT_COLOUR(warna, warna, warna, 255)
+  N.SET_TEXT_CENTRE(true)
+  N.BEGIN_TEXT_COMMAND_DISPLAY_TEXT("STRING")
+  N.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(s)
+  N.END_TEXT_COMMAND_DISPLAY_TEXT(x, y)
+end
+
+local function tekan(c) return N.IS_DISABLED_CONTROL_JUST_PRESSED(0, c) end
+local function tahan(c) return N.IS_DISABLED_CONTROL_PRESSED(0, c) end
+
+local tumpukan = {}   -- menu yang sedang terbuka; kosong = tertutup
+
+local function gambar()
+  local atas = tumpukan[#tumpukan]
+  local m, sel = atas.menu, atas.sel
+  local awal = math.max(1, math.min(sel - 6, #m - 11))
+  local jumlah = math.min(#m, 12)
+  N.DRAW_RECT(0.83, 0.15 + jumlah * 0.022 + 0.04, 0.27, jumlah * 0.044 + 0.14, 0, 0, 0, 190)
+  teks("JISUNG ADMIN", 0.83, 0.09, 0.7, 255)
+  for i = awal, awal + jumlah - 1 do
+    local item, y = m[i], 0.15 + (i - awal) * 0.044
+    local pilih = i == sel
+    if pilih then N.DRAW_RECT(0.83, y + 0.017, 0.26, 0.04, 240, 240, 240, 255) end
+    local label = item[1]
+    if item.key then label = label .. (on[item.key] and "  [ON]" or "  [OFF]")
+    elseif type(item[2]) == "table" then label = label .. "  >" end
+    teks(label, 0.83, y, 0.36, pilih and 10 or 230)
+  end
+  teks(pesan, 0.83, 0.16 + jumlah * 0.044, 0.33, 255)
+end
+
+local function jalankanMenu()
+  if #tumpukan == 0 then
+    if tahan(205) and tekan(201) then tumpukan = { { menu = UTAMA, sel = 1 } }; pesan = "" end   -- L1 + X
+    return
+  end
+  N.DISABLE_ALL_CONTROL_ACTIONS(0)
+  local atas = tumpukan[#tumpukan]
+  if tekan(172) then atas.sel = (atas.sel - 2) % #atas.menu + 1 end
+  if tekan(173) then atas.sel = atas.sel % #atas.menu + 1 end
+  gambar()
+  if tekan(202) then tumpukan[#tumpukan] = nil                 -- O: kembali / tutup
+  elseif tekan(201) then                                       -- X: pilih
+    local item = atas.menu[atas.sel]
+    pesan = ""
+    if type(item[2]) == "table" then tumpukan[#tumpukan+1] = { menu = item[2], sel = 1 } else item[2]() end
+  end
+end
+
+local function terbang()
+  local e = yangDigerakkan()
+  local x, y, z = N.GET_ENTITY_COORDS(e, true)
+  local _, _, yaw = N.GET_GAMEPLAY_CAM_ROT(2)
+  local a, v = math.rad(yaw), tahan(21) and 3.0 or 1.0          -- tahan X: lebih cepat
+  local maju = (tahan(32) and 1 or 0) - (tahan(33) and 1 or 0)   -- stik kiri
+  local naik = (tahan(229) and 1 or 0) - (tahan(228) and 1 or 0) -- R2 naik, L2 turun
+  if #tumpukan > 0 then maju, naik = 0, 0 end
+  N.SET_ENTITY_HEADING(e, yaw)
+  N.SET_ENTITY_COORDS_NO_OFFSET(e, x - math.sin(a) * maju * v, y + math.cos(a) * maju * v, z + naik * v, false, false, false)
+end
+
+local function matikanSemua()
+  local function off(key, fn) if on[key] then fn() end end
+  off("noclip", function() local e = yangDigerakkan(); N.FREEZE_ENTITY_POSITION(e, false); N.SET_ENTITY_COLLISION(e, true, true) end)
+  off("god", function() N.SET_PLAYER_INVINCIBLE(N.PLAYER_ID(), false); N.SET_ENTITY_INVINCIBLE(me(), false) end)
+  off("gaib", function() N.SET_ENTITY_VISIBLE(me(), true, false) end)
+  off("peluru", function() N.SET_PED_INFINITE_AMMO_CLIP(me(), false) end)
+  off("stamina", function() JISUNG_INF_STAMINA = false end)
+  on.noclip, on.god, on.gaib, on.peluru, on.stamina, on.koordinat = nil, nil, nil, nil, nil, nil
+  tumpukan = {}
+end
+
+CreateThread(function()
+  local dulu = false
+  while true do
+    local boleh = ROLEPLAY.aktif() and ROLEPLAY.admin
+    if boleh then
+      jalankanMenu()
+      if on.noclip then terbang() end
+      if on.koordinat then
+        local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+        teks(string.format("X %.2f  Y %.2f  Z %.2f  H %.1f", x, y, z, N.GET_ENTITY_HEADING(me())), 0.5, 0.02, 0.4, 255)
+      end
+    elseif dulu then matikanSemua()
+    end
+    dulu = boleh
+    Wait(0)
+  end
+end)
