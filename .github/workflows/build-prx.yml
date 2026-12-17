@@ -1,4 +1,4 @@
-# Build scripthook.prx di GitHub Actions (OpenOrbis + GoldHEN Plugin SDK).
+# Build roleplay.prx di GitHub Actions (OpenOrbis + GoldHEN Plugin SDK).
 #
 # Workflow ini BELUM diuji. Dua hal yang tidak bisa dipastikan saat ditulis:
 #   1. nama aset rilis OpenOrbis (dicari otomatis, lihat langkah "Unduh OpenOrbis")
@@ -206,18 +206,18 @@ jobs:
           find bin work_build -name '*.prx' -o -name '*.elf' -o -name '*.oelf' | tee logs/hasil-build.txt
           found=$(find bin work_build -name '*.prx' | head -n1)
           if [ -z "$found" ]; then echo "::error::Tidak ada file .prx dihasilkan. Lihat build-log."; exit 1; fi
-          cp "$found" out/scripthook.prx
+          cp "$found" out/roleplay.prx
           cat > out/plugins.ini.contoh <<'EOF'
           [CUSA00419]
-          /data/GoldHEN/plugins/scripthook.prx
+          /data/GoldHEN/plugins/roleplay.prx
           EOF
-          sha256sum out/scripthook.prx | tee out/scripthook.prx.sha256
+          sha256sum out/roleplay.prx | tee out/roleplay.prx.sha256
           ls -la out
 
-      - name: Unggah scripthook
+      - name: Unggah roleplay
         uses: actions/upload-artifact@v4
         with:
-          name: scripthook
+          name: roleplay
           path: out/
 
       - name: Unggah log build
