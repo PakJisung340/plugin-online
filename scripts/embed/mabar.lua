@@ -1,0 +1,225 @@
+-- mabar.lua: sesi 2 pemain lewat relay.py, plus jalanan kosong dari NPC.
+-- Ganti SERVER_IP kalau IP PC berubah. Kedua PS4 memakai IP PC yang sama.
+
+local SERVER_IP = "192.168.1.8"
+local PORT      = 47777
+local SEND_MS   = 50      -- kirim 20x per detik
+local LOST_MS   = 5000    -- teman dianggap keluar setelah diam selama ini
+local KOSONGKAN = true    -- false = lalu lintas normal
+
+local MAGIC = "MABAR1"
+local FMT   = "<c7 i4 ffff fff i4 fff"   -- tag, model, x y z h, vx vy vz, model_mobil, rx ry rz
+local SIZE  = string.packsize(FMT)
+
+local N = Native
+local idbuf = native.alloc(4)
+
+local remote                                  -- data terakhir dari teman
+local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
+local lastRecv, lastTask = 0, 0
+
+local function exists(e) return e ~= nil and e ~= 0 and N.DOES_ENTITY_EXIST(e) end
+
+local function delete(fn, e)
+  if not exists(e) then return end
+  N.SET_ENTITY_AS_MISSION_ENTITY(e, true, true)
+  native.poke(idbuf, "i32", e)
+  fn(idbuf)
+end
+
+local function dropPed() delete(N.DELETE_PED, ped);     ped, pedModel = nil, nil end
+local function dropVeh() delete(N.DELETE_VEHICLE, veh); veh, vehModel = nil, nil end
+
+local function loaded(model)
+  if not N.IS_MODEL_IN_CDIMAGE(model) then return false end
+  N.REQUEST_MODEL(model)
+  return N.HAS_MODEL_LOADED(model)
+end
+
+local function protect(e)
+  N.SET_ENTITY_AS_MISSION_ENTITY(e, true, true)
+  N.SET_ENTITY_INVINCIBLE(e, true)
+end
+
+local function dist(ax, ay, az, bx, by, bz)
+  return math.sqrt((ax-bx)^2 + (ay-by)^2 + (az-bz)^2)
+end
+
+---------------------------------------------------------------- jalanan kosong
+local function emptyFrame()
+  N.SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.0)
+  N.SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.0)
+  N.SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME(0.0)
+  N.SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.0)
+  N.SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(0.0, 0.0)
+end
+
+local function emptyOnce()
+  local x, y, z = N.GET_ENTITY_COORDS(N.PLAYER_PED_ID(), true)
+  N.SET_GARBAGE_TRUCKS(false)
+  N.SET_RANDOM_BOATS(false)
+  N.SET_RANDOM_TRAINS(false)
+  N.SET_CREATE_RANDOM_COPS(false)
+  N.DELETE_ALL_TRAINS()
+  N.CLEAR_AREA_OF_VEHICLES(x, y, z, 1000.0, false, false, false, false, false, false)
+  N.CLEAR_AREA_OF_PEDS(x, y, z, 1000.0, 1)
+end
+
+---------------------------------------------------------------- kirim
+local function sendState()
+  local me = N.PLAYER_PED_ID()
+  local ent, vm, rx, ry, rz = me, 0, 0.0, 0.0, 0.0
+  if N.IS_PED_IN_ANY_VEHICLE(me, false) then
+    local v = N.GET_VEHICLE_PED_IS_IN(me, false)
+    if N.GET_PED_IN_VEHICLE_SEAT(v, -1) == me then     -- hanya pengemudi yang mengirim mobil
+      ent, vm = v, N.GET_ENTITY_MODEL(v)
+      rx, ry, rz = N.GET_ENTITY_ROTATION(v, 2)
+    end
+  end
+  local x, y, z    = N.GET_ENTITY_COORDS(ent, true)
+  local vx, vy, vz = N.GET_ENTITY_VELOCITY(ent)
+  native.udp_send(string.pack(FMT, MAGIC .. "S", N.GET_ENTITY_MODEL(me),
+    x, y, z, N.GET_ENTITY_HEADING(ent), vx, vy, vz, vm, rx, ry, rz))
+end
+
+---------------------------------------------------------------- terima
+local function receive(now)
+  for _ = 1, 32 do
+    local d = native.udp_recv()
+    if not d then return end
+    if #d == SIZE and d:sub(1, 7) == MAGIC .. "S" then
+      local _, m, x, y, z, h, vx, vy, vz, vm, rx, ry, rz = string.unpack(FMT, d)
+      if not remote then native.notify("mabar: teman masuk sesi"); log("mabar: teman masuk") end
+      remote = { model=m, x=x, y=y, z=z, h=h, vx=vx, vy=vy, vz=vz, veh=vm, rx=rx, ry=ry, rz=rz, at=now }
+      lastRecv = now
+    end
+  end
+end
+
+---------------------------------------------------------------- tampilkan teman
+local function updateRemote(now)
+  local r = remote
+  if not r then return end
+  if now - lastRecv > LOST_MS then
+    remote = nil; dropPed(); dropVeh()
+    native.notify("mabar: teman keluar")
+    return
+  end
+
+  -- perkirakan posisi sekarang dari kecepatan (maks 0,25 detik ke depan)
+  local age = math.min(now - r.at, 250) / 1000.0
+  local tx, ty, tz = r.x + r.vx*age, r.y + r.vy*age, r.z + r.vz*age
+
+  if ped and (not exists(ped) or pedModel ~= r.model) then dropPed() end
+  if not ped then
+    if not loaded(r.model) then return end
+    local p = N.CREATE_PED(26, r.model, tx, ty, tz, r.h, false, false)
+    if not p or p == 0 then return end
+    ped, pedModel = p, r.model
+    protect(ped)
+    N.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true)
+    N.SET_PED_DEFAULT_COMPONENT_VARIATION(ped)
+    N.ADD_BLIP_FOR_ENTITY(ped)
+    N.SET_MODEL_AS_NO_LONGER_NEEDED(r.model)
+  end
+
+  if veh and (not exists(veh) or vehModel ~= r.veh) then dropVeh() end
+
+  if r.veh ~= 0 then
+    if not veh then
+      if not loaded(r.veh) then return end
+      local v = N.CREATE_VEHICLE(r.veh, tx, ty, tz, r.h, false, false, false)
+      if not v or v == 0 then return end
+      veh, vehModel = v, r.veh
+      protect(veh)
+      N.SET_MODEL_AS_NO_LONGER_NEEDED(r.veh)
+    end
+    if not N.IS_PED_IN_ANY_VEHICLE(ped, false) then N.SET_PED_INTO_VEHICLE(ped, veh, -1) end
+    local x, y, z = N.GET_ENTITY_COORDS(veh, true)
+    local k = dist(x, y, z, tx, ty, tz) > 8.0 and 1.0 or 0.25
+    N.SET_ENTITY_COORDS_NO_OFFSET(veh, x+(tx-x)*k, y+(ty-y)*k, z+(tz-z)*k, false, false, false)
+    N.SET_ENTITY_ROTATION(veh, r.rx, r.ry, r.rz, 2, true)
+    N.SET_ENTITY_VELOCITY(veh, r.vx, r.vy, r.vz)
+    return
+  end
+
+  local x, y, z = N.GET_ENTITY_COORDS(ped, true)
+  local err = dist(x, y, z, tx, ty, tz)
+  local speed = math.sqrt(r.vx^2 + r.vy^2)
+  if err > 4.0 or N.IS_PED_IN_ANY_VEHICLE(ped, false) then
+    N.CLEAR_PED_TASKS(ped)
+    N.SET_ENTITY_COORDS_NO_OFFSET(ped, tx, ty, tz, false, false, false)
+  elseif speed > 0.3 then
+    if now - lastTask > 250 then          -- jalan/lari dengan animasi
+      lastTask = now
+      local gait = speed < 2.2 and 1.0 or (speed < 4.5 and 2.0 or 3.0)
+      N.TASK_GO_STRAIGHT_TO_COORD(ped, r.x + r.vx*0.6, r.y + r.vy*0.6, r.z, gait, 1000, r.h, 0.1)
+    end
+  else
+    if err > 0.4 then N.SET_ENTITY_COORDS_NO_OFFSET(ped, tx, ty, tz, false, false, false) end
+    if now - lastTask > 250 then N.SET_ENTITY_HEADING(ped, r.h) end
+  end
+end
+
+---------------------------------------------------------------- layar pilihan mode
+local function text(str, x, y, scale, shade)
+  N.SET_TEXT_FONT(4)
+  N.SET_TEXT_SCALE(scale, scale)
+  N.SET_TEXT_COLOUR(shade, shade, shade, 255)
+  N.SET_TEXT_CENTRE(true)
+  N.BEGIN_TEXT_COMMAND_DISPLAY_TEXT("STRING")
+  N.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(str)
+  N.END_TEXT_COMMAND_DISPLAY_TEXT(x, y)
+end
+
+local function card(x, title, desc, on)
+  local bg, fg = on and 240 or 35, on and 10 or 230
+  N.DRAW_RECT(x, 0.52, 0.28, 0.36, bg, bg, bg, 255)
+  text(title, x, 0.47, 0.9, fg)
+  text(desc, x, 0.56, 0.4, fg)
+end
+
+-- menahan game sampai pemain memilih; return true kalau Roleplay
+local function chooseMode()
+  while not N.IS_SCREEN_FADED_IN() or N.GET_IS_LOADING_SCREEN_ACTIVE() do Wait(0) end
+  local me = N.PLAYER_PED_ID()
+  N.FREEZE_ENTITY_POSITION(me, true)
+  local sel, opened = 1, GetGameTimer()
+  while true do
+    N.DISABLE_ALL_CONTROL_ACTIONS(0)
+    N.HIDE_HUD_AND_RADAR_THIS_FRAME()
+    N.DRAW_RECT(0.5, 0.5, 1.0, 1.0, 0, 0, 0, 255)
+    text("PILIH MODE", 0.5, 0.18, 1.0, 255)
+    card(0.34, "STORY MODE", "Main cerita seperti biasa", sel == 1)
+    card(0.66, "ROLEPLAY", "Online bersama teman", sel == 2)
+    text("Panah kiri/kanan: pilih     X: masuk", 0.5, 0.80, 0.4, 200)
+    if N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 174) then sel = 1 end
+    if N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 175) then sel = 2 end
+    -- jeda 0,8 detik supaya X dari layar sebelumnya tidak langsung memilih
+    if GetGameTimer() - opened > 800 and N.IS_DISABLED_CONTROL_JUST_PRESSED(0, 201) then break end
+    Wait(0)
+  end
+  N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), false)
+  return sel == 2
+end
+
+---------------------------------------------------------------- utama
+CreateThread(function()
+  if not chooseMode() then return end      -- Story Mode: mabar tidak aktif
+  local ok, err = native.udp_open(SERVER_IP, PORT)
+  if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
+  native.notify("mabar: menunggu teman")
+
+  if KOSONGKAN then
+    CreateThread(function() emptyOnce(); while true do emptyFrame(); Wait(0) end end)
+  end
+
+  local lastSend = 0
+  while true do
+    local now = GetGameTimer()
+    receive(now)
+    if now - lastSend >= SEND_MS then lastSend = now; sendState() end
+    updateRemote(now)
+    Wait(0)
+  end
+end)
