@@ -34,6 +34,11 @@ local dikick = false
 local idPemain
 MABAR = { admin = false }                     -- jembatan ke jisung_admin.lua
 function MABAR.aktif() return aktif end
+local pingMs, pingKirim, mulaiMain = nil, nil, nil   -- ping server (perkiraan), waktu kirim "L" terakhir, waktu masuk Roleplay
+function MABAR.id() return idPemain end
+function MABAR.ping() return pingMs end
+function MABAR.mulai() return mulaiMain end
+function MABAR.temanJeda() return remote ~= nil and lastRecv ~= nil and (GetGameTimer() - lastRecv) > FREEZE_MS end
 function MABAR.teman() return remote end
 function MABAR.kirim(cmd) if aktif then native.udp_send(MAGIC .. "C" .. idPemain .. " " .. cmd) end end
 function MABAR.kick() if aktif then native.udp_send(MAGIC .. "X" .. idPemain) end end
@@ -108,6 +113,10 @@ local function receive(now, maxPkt)
     local d = native.udp_recv()
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
+    -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" then
+      pingMs = now - pingKirim; pingKirim = nil
+    end
     local jenis = d:sub(1, 7)
     if jenis == MAGIC .. "A" then MABAR.admin = d:sub(8, 8) == "1" end      -- dari server.cfg
     if jenis == MAGIC .. "Q" then dikick = true end
@@ -683,6 +692,7 @@ CreateThread(function()
     return
   end
   aktif = true
+  mulaiMain = GetGameTimer()
   local firstTime = skin == nil
   local model
   if firstTime then
@@ -712,7 +722,7 @@ CreateThread(function()
     lastFrame = now
     receive(now, resumed and 2000 or 32)      -- habis pause: kuras paket menumpuk supaya posisi teman langsung terbaru
     if dikick or now - lastServer > MATI_MS then break end
-    if now - lastPing >= PING_MS then lastPing = now; native.udp_send(MAGIC .. "L" .. id) end
+    if now - lastPing >= PING_MS then lastPing = now; pingKirim = now; native.udp_send(MAGIC .. "L" .. id) end
     if now - lastSend >= SEND_MS then lastSend = now; sendState() end
     updateRemote(now)
     Wait(0)
