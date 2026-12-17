@@ -846,18 +846,18 @@ local function keStoryMode()
 end
 
 ---------------------------------------------------------------- alamat server
--- Dibaca dari /data/GoldHEN/Roleplay/mabar_server.txt (isi: satu alamat IPv4), jadi ganti IP tidak perlu build ulang.
--- File tidak ada atau isinya salah -> pakai SERVER_IP di atas.
+-- Dibaca dari /data/GoldHEN/Roleplay/mabar_server.txt. Isi: "IP" atau "IP:PORT", jadi ganti alamat tidak perlu build ulang.
+-- File tidak ada atau isinya salah -> pakai SERVER_IP dan PORT di atas.
 local function alamatServer()
-  local isi = native.readfile("mabar_server")
-  local ip = isi and isi:match("%d+%.%d+%.%d+%.%d+")
-  if ip then
-    for angka in ip:gmatch("%d+") do
-      if tonumber(angka) > 255 then return SERVER_IP end
-    end
-    return ip
+  local isi = native.readfile("mabar_server") or ""
+  local ip, port = isi:match("(%d+%.%d+%.%d+%.%d+):?(%d*)")
+  if not ip then return SERVER_IP, PORT end
+  for angka in ip:gmatch("%d+") do
+    if tonumber(angka) > 255 then return SERVER_IP, PORT end
   end
-  return SERVER_IP
+  port = tonumber(port) or PORT
+  if port < 1 or port > 65535 then port = PORT end
+  return ip, math.tointeger(port)
 end
 
 ---------------------------------------------------------------- utama
@@ -870,9 +870,9 @@ CreateThread(function()
     native.notify("roleplay: PRX terlarang terdeteksi\n" .. kena .. "\nRoleplay ditolak, kamu di story mode")
     return
   end
-  local ip = alamatServer()
-  log("roleplay: server " .. ip .. ":" .. PORT)
-  local ok, err = native.udp_open(ip, PORT)
+  local ip, port = alamatServer()
+  log("roleplay: server " .. ip .. ":" .. port)
+  local ok, err = native.udp_open(ip, port)
   if not ok then native.notify("roleplay: socket gagal\n" .. tostring(err)); return end
   native.notify("roleplay: menghubungi server...")
   local id = ambilId()
@@ -883,6 +883,7 @@ CreateThread(function()
     return
   end
   idPemain = id
+  native.writefile("mabar_id", id)           -- dipakai server untuk mengenali PS4 lewat tunnel
   local online, male, skin = loadSkin(id)
   if not online then
     native.udp_close()
