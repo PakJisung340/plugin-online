@@ -98,12 +98,6 @@ end
 
 local function dunia(cmd, nilai) ROLEPLAY.kirim(cmd .. " " .. nilai) end   -- samakan di teman
 
-local function keTeman(cmd)
-  if not ROLEPLAY.teman() then pesan = "Teman belum ada"; return end
-  ROLEPLAY.kirim(cmd)
-  pesan = "Terkirim"
-end
-
 -- submenu daftar job (nama diambil dari job.lua); kirim(id) dipanggil saat dipilih, 0 = pengangguran
 local function menuAturJob(kirim)
   local m = {}
@@ -215,29 +209,58 @@ local DUNIA = {
     end) },
 }
 
-local TEMAN = {
-  aksi("Datangi (goto)", function()
-    local t = ROLEPLAY.teman()
-    if t then pindah(t.x + 2.0, t.y, t.z + 0.5) else pesan = "Teman belum ada" end
-  end),
-  aksi("Tarik ke sini (bring)", function()
-    local x, y, z = N.GET_ENTITY_COORDS(me(), true)
-    keTeman(string.format("bring %.2f %.2f %.2f", x + 2.0, y, z + 0.5))
-  end),
-  aksi("Bekukan", function() keTeman("freeze 1") end),
-  aksi("Lepaskan", function() keTeman("freeze 0") end),
-  aksi("Heal", function() keTeman("heal") end),
-  aksi("Revive", function() keTeman("revive") end),
-  aksi("Slay", function() keTeman("kill") end),
-  aksi("Slap", function() keTeman("slap") end),
-  { "Beri senjata", daftar(SENJATA, function(s) keTeman("weapon " .. s) end) },
-  { "Atur job (whitelist)", menuAturJob(function(i) keTeman("setjob " .. i) end) },
-  aksi("Kick", function()
-    if ROLEPLAY.teman() then ROLEPLAY.kick(); pesan = "Terkirim" else pesan = "Teman belum ada" end
-  end),
-}
+---------------------------------------------------------------- player list
+local function cariPemain(id)
+  for _, p in ipairs(ROLEPLAY.daftar()) do if p.id == id then return p end end
+end
 
-local UTAMA = { { "Player List (teman)", TEMAN }, { "Utility Menu", UTILITY }, { "World Menu", DUNIA } }
+-- kirim perintah ke satu pemain; gagal kalau dia sudah keluar dari server
+local function keTarget(id, cmd)
+  if not cariPemain(id) then pesan = "Pemain sudah keluar"; return end
+  ROLEPLAY.kirimKe(id, cmd)
+  pesan = "Terkirim"
+end
+
+-- pengaturan untuk satu pemain yang dipilih dari Player List
+local function menuPemain(id)
+  return {
+    aksi("Datangi (goto)", function()
+      local p = cariPemain(id)
+      if p then pindah(p.x + 2.0, p.y, p.z + 0.5) else pesan = "Pemain sudah keluar" end
+    end),
+    aksi("Tarik ke sini (bring)", function()
+      local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+      keTarget(id, string.format("bring %.2f %.2f %.2f", x + 2.0, y, z + 0.5))
+    end),
+    aksi("Bekukan", function() keTarget(id, "freeze 1") end),
+    aksi("Lepaskan", function() keTarget(id, "freeze 0") end),
+    aksi("Heal", function() keTarget(id, "heal") end),
+    aksi("Revive", function() keTarget(id, "revive") end),
+    aksi("Slay", function() keTarget(id, "kill") end),
+    aksi("Slap", function() keTarget(id, "slap") end),
+    { "Beri senjata", daftar(SENJATA, function(s) keTarget(id, "weapon " .. s) end) },
+    { "Atur job (whitelist)", menuAturJob(function(i) keTarget(id, "setjob " .. i) end) },
+    aksi("Kick", function()
+      if cariPemain(id) then ROLEPLAY.kick(id); pesan = "Terkirim" else pesan = "Pemain sudah keluar" end
+    end),
+  }
+end
+
+-- isi Player List dari daftar terbaru di server; dibangun ulang tiap daftar berubah
+local function menuDaftar()
+  local m = {}
+  for _, p in ipairs(ROLEPLAY.daftar()) do
+    m[#m + 1] = { p.nama .. "  #" .. p.id:sub(-4), menuPemain(p.id) }
+  end
+  if #m == 0 then m[1] = aksi("(belum ada pemain lain)", function() pesan = "Server hanya berisi kamu" end) end
+  return m
+end
+
+local UTAMA = {
+  { "Player List", nil, daftar = true },
+  { "Utility Menu", UTILITY },
+  { "World Menu", DUNIA },
+}
 
 ---------------------------------------------------------------- tampilan dan tombol
 local function teks(s, x, y, skala, warna)
@@ -254,6 +277,7 @@ local function tekan(c) return N.IS_DISABLED_CONTROL_JUST_PRESSED(0, c) end
 local function tahan(c) return N.IS_DISABLED_CONTROL_PRESSED(0, c) end
 
 local tumpukan = {}   -- menu yang sedang terbuka; kosong = tertutup
+local terakhirMinta = 0
 
 local function gambar()
   local atas = tumpukan[#tumpukan]
@@ -261,14 +285,14 @@ local function gambar()
   local awal = math.max(1, math.min(sel - 6, #m - 11))
   local jumlah = math.min(#m, 12)
   N.DRAW_RECT(0.83, 0.15 + jumlah * 0.022 + 0.04, 0.27, jumlah * 0.044 + 0.14, 0, 0, 0, 190)
-  teks("JISUNG ADMIN", 0.83, 0.09, 0.7, 255)
+  teks(atas.judul or "JISUNG ADMIN", 0.83, 0.09, 0.7, 255)
   for i = awal, awal + jumlah - 1 do
     local item, y = m[i], 0.15 + (i - awal) * 0.044
     local pilih = i == sel
     if pilih then N.DRAW_RECT(0.83, y + 0.017, 0.26, 0.04, 240, 240, 240, 255) end
     local label = item[1]
     if item.key then label = label .. (on[item.key] and "  [ON]" or "  [OFF]")
-    elseif type(item[2]) == "table" then label = label .. "  >" end
+    elseif type(item[2]) == "table" or item.daftar then label = label .. "  >" end
     teks(label, 0.83, y, 0.36, pilih and 10 or 230)
   end
   teks(pesan, 0.83, 0.16 + jumlah * 0.044, 0.33, 255)
@@ -280,7 +304,17 @@ local function jalankanMenu()
     return
   end
   N.DISABLE_ALL_CONTROL_ACTIONS(0)
+  -- selama Player List atau menu pemain terbuka, minta daftar terbaru ke server tiap 1 detik
+  local perluDaftar
+  for _, t in ipairs(tumpukan) do if t.minta then perluDaftar = true end end
+  if perluDaftar and GetGameTimer() - terakhirMinta >= 1000 then
+    terakhirMinta = GetGameTimer(); ROLEPLAY.mintaDaftar()
+  end
   local atas = tumpukan[#tumpukan]
+  if atas.daftar and atas.versi ~= ROLEPLAY.versiDaftar() then   -- daftar berubah: bangun ulang, pilihan tetap
+    atas.versi, atas.menu = ROLEPLAY.versiDaftar(), menuDaftar()
+    atas.sel = math.min(atas.sel, #atas.menu)
+  end
   if tekan(172) then atas.sel = (atas.sel - 2) % #atas.menu + 1 end
   if tekan(173) then atas.sel = atas.sel % #atas.menu + 1 end
   gambar()
@@ -288,7 +322,14 @@ local function jalankanMenu()
   elseif tekan(201) then                                       -- X: pilih
     local item = atas.menu[atas.sel]
     pesan = ""
-    if type(item[2]) == "table" then tumpukan[#tumpukan+1] = { menu = item[2], sel = 1 } else item[2]() end
+    if item.daftar then
+      terakhirMinta = 0                                          -- minta daftar langsung saat dibuka
+      tumpukan[#tumpukan+1] = { menu = menuDaftar(), sel = 1, daftar = true, minta = true, judul = "PLAYER LIST", versi = ROLEPLAY.versiDaftar() }
+    elseif type(item[2]) == "table" then
+      local masuk = { menu = item[2], sel = 1 }
+      if atas.daftar then masuk.minta = true; masuk.judul = item[1] end   -- menu pemain: daftar tetap diperbarui (posisi untuk goto)
+      tumpukan[#tumpukan+1] = masuk
+    else item[2]() end
   end
 end
 
