@@ -25,6 +25,7 @@
 #include "shv_core.h"
 #include "platform.h"
 #include "net.h"
+#include "mic.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -517,6 +518,9 @@ static int l_udp_recv(lua_State *l)
 }
 static int l_udp_close(lua_State *l) { (void)l; net_close(); return 0; }
 
+/* native.ptt() -> true selama klik trackpad kanan ditahan */
+static int l_ptt(lua_State *l) { lua_pushboolean(l, mic_ptt()); return 1; }
+
 int shv_lua_init(void)
 {
     static const luaL_Reg libs[] = {
@@ -530,6 +534,7 @@ int shv_lua_init(void)
         { "peek", l_peek }, { "poke", l_poke }, { "joaat", l_joaat }, { "notify", l_notify },
         { "writefile", l_writefile }, { "readfile", l_readfile }, { "crashlog", l_crashlog }, { "meminfo", l_meminfo },
         { "udp_open", l_udp_open }, { "udp_send", l_udp_send }, { "udp_recv", l_udp_recv }, { "udp_close", l_udp_close },
+        { "ptt", l_ptt },
         { NULL, NULL }
     };
     char *list = NULL; size_t len = 0;
