@@ -436,6 +436,16 @@ static int l_meminfo(lua_State *l)
     return 2;
 }
 
+/* native.modules() -> string nama modul dipisah "\\n", atau nil kalau gagal dibaca */
+static int l_modules(lua_State *l)
+{
+    static char buf[8192];
+    int n = plat_module_names(buf, sizeof buf);
+    if (n < 0) { lua_pushnil(l); return 1; }
+    lua_pushstring(l, buf);
+    return 1;
+}
+
 /* Velora.invoke(alamat, "void"|"bool"|"int"|"float"|"vector3"|"string", ...): sama dengan loader Velora. */
 static int l_invoke(lua_State *l)
 {
@@ -538,7 +548,7 @@ int shv_lua_init(void)
         { "peek", l_peek }, { "poke", l_poke }, { "joaat", l_joaat }, { "notify", l_notify },
         { "writefile", l_writefile }, { "readfile", l_readfile }, { "crashlog", l_crashlog }, { "meminfo", l_meminfo },
         { "udp_open", l_udp_open }, { "udp_send", l_udp_send }, { "udp_recv", l_udp_recv }, { "udp_close", l_udp_close },
-        { "ptt", l_ptt },
+        { "ptt", l_ptt }, { "modules", l_modules },
         { NULL, NULL }
     };
     char *list = NULL; size_t len = 0;
