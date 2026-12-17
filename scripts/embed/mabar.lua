@@ -7,6 +7,10 @@ local SEND_MS   = 50      -- kirim 20x per detik
 local LOST_MS   = 120000  -- teman dianggap keluar setelah diam selama ini (panjang, supaya pause/buka map tidak dianggap keluar)
 local FREEZE_MS = 700     -- data teman berhenti selama ini = dia sedang pause/buka map: tahan di tempat
 local KOSONGKAN = true    -- false = lalu lintas normal
+local BLOKIR_MOD = false  -- true = pemain dengan PRX/mod menu asing tidak bisa masuk Roleplay (isi DAFTAR_PUTIH dulu!)
+-- Awalan nama modul yang boleh ada (huruf besar/kecil tidak dibedakan). Nama modul asli dilihat di mabar.log
+-- baris "mabar: modul:". Tambahkan nama PRX resmi servermu di sini sebelum BLOKIR_MOD dinyalakan.
+local DAFTAR_PUTIH = { "eboot", "libsce", "libkernel", "libc", "libm", "libfios", "scripthook", "mabar" }
 local TANPA_PAUSE = true  -- true = pause/map tidak membekukan dunia (seperti GTA Online). Matikan kalau game error
 local PING_MS   = 1000    -- cek server tiap 1 detik saat roleplay
 local MATI_MS   = 5000    -- server dianggap mati setelah diam selama ini
@@ -593,6 +597,23 @@ local function skinMenu(v)
   N.FREEZE_ENTITY_POSITION(N.PLAYER_PED_ID(), false)
 end
 
+---------------------------------------------------------------- cek PRX asing
+-- return daftar nama modul yang tidak ada di DAFTAR_PUTIH (kosong = bersih), atau nil kalau tidak terbaca
+local function modulAsing()
+  local daftar = native.modules()
+  if not daftar then log("mabar: daftar modul tidak terbaca"); return nil end
+  local asing = {}
+  for nama in daftar:gmatch("[^\n]+") do
+    log("mabar: modul: " .. nama)
+    local n, ok = nama:lower(), false
+    for _, p in ipairs(DAFTAR_PUTIH) do
+      if n:sub(1, #p) == p:lower() then ok = true; break end
+    end
+    if not ok then asing[#asing + 1] = nama end
+  end
+  return asing
+end
+
 ---------------------------------------------------------------- dunia jalan terus saat pause
 -- Pause single-player dilakukan engine hanya kalau game BUKAN sesi network. Jadi kita buka sesi
 -- network solo: menu pause dan map tidak lagi membekukan dunia.
@@ -640,6 +661,14 @@ end
 CreateThread(function()
   log("mabar: script jalan")
   if not chooseMode() then return end      -- Story Mode: mabar tidak aktif
+  local asing = modulAsing()
+  if asing and #asing > 0 then
+    log("mabar: modul asing: " .. table.concat(asing, ", "))
+    if BLOKIR_MOD then
+      native.notify("mabar: mod menu/PRX asing terdeteksi\n" .. asing[1] .. "\nRoleplay ditolak, kamu di story mode")
+      return
+    end
+  end
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("mabar: socket gagal\n" .. tostring(err)); return end
   local id = playerId()
