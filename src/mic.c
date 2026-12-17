@@ -43,7 +43,9 @@ static int (*p_in_input)(int32_t, void *);
 static int (*p_in_close)(int32_t);
 static int (*p_in_silent)(int32_t);
 
-static volatile int g_ptt, g_stop;
+static volatile int g_ptt, g_stop, g_aktif;
+
+void mic_set_aktif(int on) { g_aktif = on; }
 
 int  mic_ptt(void)  { return g_ptt; }
 void mic_stop(void) { g_stop = 1; g_ptt = 0; plat_sleep_ms(100); }
@@ -117,7 +119,7 @@ static void *mic_thread(void *arg)
             if (p_user(&user) == 0) pad = p_pad_handle(user, 0, 0);
             if (pad < 0) { plat_sleep_ms(1000); continue; }
         }
-        int tekan = p_pad_read(pad, &d) == 0 && ditekan(&d);
+        int tekan = g_aktif && p_pad_read(pad, &d) == 0 && ditekan(&d);
 
         if (tekan && !g_ptt) {                       /* mulai bicara */
             puncak = blok = gagal = 0;
