@@ -18,7 +18,7 @@
  *   native.udp_open(ip, port [, port_lokal]) -> true | nil, pesan_galat   (ip angka "a.b.c.d")
  *   native.udp_send(str) -> boolean        native.udp_recv() -> str, ip_pengirim | nil (tidak menunggu)
  *   native.udp_close()
- *   log(...)         -> tulis ke scripthook.log
+ *   log(...)         -> pesan berisi "mabar" ditulis ke mabar.log, lainnya dibuang
  *   CreateThread(fn) -> jalankan fn sebagai coroutine; di dalamnya Wait(ms) menunda
  */
 #include "shv_lua.h"
@@ -127,7 +127,9 @@ static int l_log(lua_State *l)
         lua_pop(l, 1);
     }
     line[pos] = 0;
-    plat_log(line);
+    /* pesan mabar, termasuk galat dari mabar.lua, punya file sendiri */
+    if (strstr(line, "mabar")) plat_mabarlog(line);
+    else plat_log(line);
     return 0;
 }
 
@@ -337,7 +339,7 @@ static int l_call(lua_State *l)
     return push_ret(l, rk[0], r);
 }
 
-/* ---------------- CATATAN CRASH (SHV_DIR/crash.log) ----------------
+/* ---------------- CATATAN CRASH (penulisannya ditiadakan) ----------------
  * Crash game mematikan seluruh proses, jadi tidak bisa "ditangkap" dari script. Caranya: catat SEBELUM
  * memanggil native yang memuat/membuat model, ped, kendaraan, objek, atau map, lalu catat "ok" setelahnya.
  * Setiap baris langsung ditutup ke disk. */
@@ -460,8 +462,8 @@ static void run_script_buffer(const char *name, const char *buf, size_t len, con
     g_hook_fires = 0;
     if (luaL_loadbuffer(L, buf, len, name) != LUA_OK || lua_pcall(L, 0, 0, 0) != LUA_OK) {
         const char *em = lua_tostring(L, -1);
-        plat_log("gagal memuat script:"); plat_log(name);
-        plat_log(em ? em : "(galat bukan string)");
+        plat_mabarlog("mabar: gagal memuat script:"); plat_mabarlog(name);
+        plat_mabarlog(em ? em : "(galat bukan string)");
         lua_pop(L, 1);
     } else {
         plat_log(src); plat_log(name);
@@ -577,7 +579,7 @@ void shv_lua_tick(uint32_t now_ms)
     lua_pushinteger(L, now_ms);
     if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
         const char *em = lua_tostring(L, -1);
-        plat_log("error di tick:"); plat_log(em ? em : "(galat bukan string)");
+        plat_mabarlog("mabar: error di tick:"); plat_mabarlog(em ? em : "(galat bukan string)");
         lua_pop(L, 1);
     }
 }
