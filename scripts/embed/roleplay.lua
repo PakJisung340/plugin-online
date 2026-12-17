@@ -585,12 +585,21 @@ end
 -- ID pemain berasal dari konsolnya sendiri (native.idmesin). Tidak ada file ID di PS4; database hanya di PC.
 local function idSah(x) return type(x) == "string" and #x == 16 and x:match("^%x+$") ~= nil end
 
+-- return id, alasan. alasan = "konsol" (ID konsol tidak terbaca) atau "server" (relay tidak membalas)
 local function ambilId()
-  local mesin = native.idmesin()
-  if not idSah(mesin) then log("roleplay: ID konsol tidak terbaca"); return nil end
+  local mesin
+  for i = 1, 10 do                                  -- ID konsol kadang belum siap saat script baru jalan: coba ulang
+    mesin = native.idmesin()
+    if idSah(mesin) then break end
+    log("roleplay: ID konsol belum terbaca, coba " .. i .. "/10")
+    local t = GetGameTimer()
+    while GetGameTimer() - t < 500 do Wait(0) end
+  end
+  if not idSah(mesin) then log("roleplay: ID konsol tidak terbaca"); return nil, "konsol" end
   local kind, id = ask(MAGIC .. "I" .. mesin, "I")
   if kind and idSah(id) then return id:lower() end
-  return nil
+  log("roleplay: relay tidak membalas permintaan ID")
+  return nil, "server"
 end
 
 local function saveSkin(id, male, v)
@@ -865,11 +874,16 @@ CreateThread(function()
   local ok, err = native.udp_open(ip, port)
   if not ok then native.notify("roleplay: socket gagal\n" .. tostring(err)); return end
   native.notify("roleplay: menghubungi server...")
-  local id = ambilId()
+  local id, alasan = ambilId()
   if not id then
     native.udp_close()
-    log("roleplay: server mati, tetap di story mode")
-    native.notify("roleplay: server mati\nkamu tetap di story mode")
+    if alasan == "konsol" then
+      log("roleplay: gagal, ID konsol tidak terbaca (bukan salah relay)")
+      native.notify("roleplay: ID konsol tidak terbaca\n(relay aman) coba pilih Roleplay lagi\nkamu tetap di story mode")
+    else
+      log("roleplay: server mati, tetap di story mode")
+      native.notify("roleplay: server mati\nkamu tetap di story mode")
+    end
     return
   end
   idPemain = id
