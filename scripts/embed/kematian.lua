@@ -93,6 +93,7 @@ CreateThread(function()
 end)
 
 local function bersihkan(ped)
+  if KEMATIAN.sekarat and JOB and JOB.kabar then JOB.kabar("pulih") end   -- medis tahu pasien sudah tidak sekarat
   N.TRIGGER_SCREENBLUR_FADE_OUT(500)
   N.SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER(N.PLAYER_ID(), 1.0)
   N.SET_ENTITY_INVINCIBLE(ped, false)
@@ -144,6 +145,7 @@ local function sekarat()
     ped = me()
   end
   KEMATIAN.sekarat = true
+  if JOB and JOB.kabar then JOB.kabar("sekarat", x, y, z) end              -- medis di server dapat tanda di peta
   N.SET_ENTITY_INVINCIBLE(ped, true)
   N.SET_PLAYER_INVINCIBLE(N.PLAYER_ID(), true)
   N.SET_ENTITY_HEALTH(ped, HP_SEKARAT)
