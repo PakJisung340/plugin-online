@@ -143,11 +143,7 @@ static void *mic_thread(void *arg)
             int persen = puncak * 100 / 32768;
             snprintf(line, sizeof line, "mabar mic: selesai, %d blok, puncak suara %d%%", blok, persen);
             plat_mabarlog(line);
-            if (notif < 10) {
-                notif++;
-                snprintf(line, sizeof line, blok ? "Mic: puncak suara %d%%" : "Mic gagal, lihat mabar.log", persen);
-                plat_notify(line);
-            }
+            (void)notif;                                 /* notifikasi mic dimatikan; hasil cukup di mabar.log */
             if (mic >= 0 && (gagal || !blok)) { p_in_close(mic); mic = -1; }   /* buka ulang lain kali */
         }
         g_ptt = tekan;
