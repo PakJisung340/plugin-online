@@ -28,6 +28,9 @@ int  plat_read_file(const char *path, char **buf, size_t *len);
 /* Tulis (timpa) file; buat folder SHV_DIR/cinema kalau belum ada. Return 0 sukses. */
 int  plat_write_file(const char *path, const char *data, size_t len);
 
+/* Nama semua modul (PRX/SPRX/eboot) yang sedang dimuat, satu per baris. Return jumlah modul, -1 gagal. */
+int  plat_module_names(char *out, size_t n);
+
 /* Diagnosis saat layout tidak ditemukan (log + dump opsional). */
 void plat_diag(uintptr_t base, size_t size);
 
