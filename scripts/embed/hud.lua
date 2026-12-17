@@ -839,6 +839,7 @@ local function updateVoice()
 
     if CONFIG.VoiceMode == "key" then
         rawTalking = truthy(N.IS_CONTROL_PRESSED(0, CONFIG.TalkKey))
+            or (native and native.ptt and native.ptt()) or false   -- klik trackpad kanan (mic.c)
     else
         rawTalking = truthy(N.NETWORK_IS_PLAYER_TALKING(myVoiceIndex()))
     end
