@@ -149,10 +149,10 @@ jobs:
           fi
           echo "Kerangka: $tpl"
           # Makefile kerangka memakai nama folder sebagai nama .prx dan menaruh hasil di
-          # ../../bin/plugins, jadi tata letak ditiru: work_build/scripthook + bin/plugins
+          # ../../bin/plugins, jadi tata letak ditiru: work_build/roleplay + bin/plugins
           rm -rf work_build bin common
           mkdir -p work_build bin/plugins/prx_final bin/plugins/elf_final common
-          cp -r "$tpl" work_build/scripthook
+          cp -r "$tpl" work_build/roleplay
           # header bersama plugin (plugin_common.h dll.) ada di folder common milik repo plugin
           commonsrc="$tpl/../../common"
           if [ -d "$commonsrc" ]; then
@@ -164,10 +164,10 @@ jobs:
           fi
           # Makefile kerangka menautkan library screenshot/remoteplay yang tidak kita pakai;
           # biarkan hanya yang dibutuhkan agar .prx tidak minta modul yang tidak dimuat
-          sed -i 's/^LIBS := .*/LIBS := -lSceLibcInternal -lGoldHEN_Hook -lkernel/' work_build/scripthook/Makefile
+          sed -i 's/^LIBS := .*/LIBS := -lSceLibcInternal -lGoldHEN_Hook -lkernel/' work_build/roleplay/Makefile
           {
-            echo "== struktur kerangka =="; find work_build/scripthook -type f | head -60
-            echo "== LIBS setelah diubah =="; grep -n '^LIBS' work_build/scripthook/Makefile
+            echo "== struktur kerangka =="; find work_build/roleplay -type f | head -60
+            echo "== LIBS setelah diubah =="; grep -n '^LIBS' work_build/roleplay/Makefile
             echo "== isi common =="; ls -la common
             echo "== plugin_common.h =="; sed -n '1,200p' common/plugin_common.h 2>/dev/null || true
             echo "== deklarasi notifikasi di header SDK =="; grep -n -i "notif" "$GOLDHEN_SDK"/include/*.h 2>/dev/null || true
@@ -175,11 +175,11 @@ jobs:
           } 2>&1 | tee logs/template.txt
 
           # folder sumber kerangka = folder tempat file .c/.cpp pertamanya berada
-          srcfile=$(find work_build/scripthook -type f \( -name '*.c' -o -name '*.cpp' \) | head -n1)
+          srcfile=$(find work_build/roleplay -type f \( -name '*.c' -o -name '*.cpp' \) | head -n1)
           if [ -z "$srcfile" ]; then echo "::error::kerangka tidak punya file .c/.cpp"; exit 1; fi
           srcdir=$(dirname "$srcfile")
           echo "Folder sumber kerangka: $srcdir"
-          find work_build/scripthook -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) \
+          find work_build/roleplay -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) \
             -not -path '*/GoldHEN*' -not -path '*/include/*' -delete || true
 
           # sumber kita
@@ -196,7 +196,7 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          cd work_build/scripthook
+          cd work_build/roleplay
           make 2>&1 | tee "$GITHUB_WORKSPACE/logs/plugin-build.log"
 
       - name: Kumpulkan hasil
