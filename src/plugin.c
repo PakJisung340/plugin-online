@@ -165,7 +165,7 @@ static void *init_thread(void *arg)
     }
     if (!hooked) {
         plat_log("berhenti: native timer tidak ditemukan / tidak bisa di-hook dalam 10 menit");
-        plat_notify("Scripthook gagal dimuat\nLihat scripthook.log\nCoded by Said Awali");
+        plat_notify("Scripthook gagal dimuat\nCoded by Said Awali");
         return NULL;
     }
     snprintf(line, sizeof line, "hook dipasang setelah %u ms menunggu", waited_ms);
