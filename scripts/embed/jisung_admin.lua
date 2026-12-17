@@ -108,6 +108,7 @@ local KENDARAAN = {
       if not model then pesan = "Model gagal dimuat"; return end
       local x, y, z = N.GET_ENTITY_COORDS(me(), true)
       mobilKu = N.CREATE_VEHICLE(model, x, y, z, N.GET_ENTITY_HEADING(me()), false, false, false)
+      N.SET_ENTITY_AS_MISSION_ENTITY(mobilKu, true, true)   -- supaya tidak ikut disapu pembersih traffic
       N.SET_PED_INTO_VEHICLE(me(), mobilKu, -1)
       N.SET_MODEL_AS_NO_LONGER_NEEDED(model)
     end) },
