@@ -1,7 +1,0 @@
-# urutan muat (satu nama file per baris)
-watermark.lua
-hud.lua
-mabar.lua
-scoreboard.lua
-status.lua
-jisung_admin.lua
