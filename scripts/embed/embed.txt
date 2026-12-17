@@ -4,4 +4,5 @@ hud.lua
 roleplay.lua
 scoreboard.lua
 status.lua
+kematian.lua
 jisung_admin.lua
