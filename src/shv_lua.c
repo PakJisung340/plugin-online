@@ -505,6 +505,24 @@ static int is_embedded(const char *name)
 }
 
 /* ---- UDP untuk roleplay (lihat net.h) ---- */
+/* ID bawaan konsol (16 byte), dari libkernel. */
+extern int shv_openpsid(void *out) __asm__("sceKernelGetOpenPsIdForSystem");
+
+/* native.idmesin() -> 16 huruf hex, tetap untuk satu PS4; nil kalau gagal. Yang dikirim hasil hash, bukan ID aslinya. */
+static int l_idmesin(lua_State *l)
+{
+    unsigned char id[16] = {0};
+    unsigned long long h = 14695981039346656037ULL;   /* FNV-1a 64 */
+    int i, ada = 0;
+    char out[17];
+    if (shv_openpsid(id) != 0) { lua_pushnil(l); return 1; }
+    for (i = 0; i < 16; i++) { ada |= id[i]; h = (h ^ id[i]) * 1099511628211ULL; }
+    if (!ada) { lua_pushnil(l); return 1; }
+    snprintf(out, sizeof out, "%016llx", h);
+    lua_pushstring(l, out);
+    return 1;
+}
+
 static int l_udp_open(lua_State *l)
 {
     const char *ip = luaL_checkstring(l, 1);
@@ -549,7 +567,7 @@ int shv_lua_init(void)
         { "call", l_call }, { "invoke", l_invoke }, { "alloc", l_alloc }, { "free", l_free },
         { "peek", l_peek }, { "poke", l_poke }, { "joaat", l_joaat }, { "notify", l_notify },
         { "writefile", l_writefile }, { "readfile", l_readfile }, { "crashlog", l_crashlog }, { "meminfo", l_meminfo },
-        { "udp_open", l_udp_open }, { "udp_send", l_udp_send }, { "udp_recv", l_udp_recv }, { "udp_close", l_udp_close },
+        { "idmesin", l_idmesin }, { "udp_open", l_udp_open }, { "udp_send", l_udp_send }, { "udp_recv", l_udp_recv }, { "udp_close", l_udp_close },
         { "ptt", l_ptt }, { "micaktif", l_micaktif }, { "modules", l_modules },
         { NULL, NULL }
     };
