@@ -7,10 +7,10 @@ local SEND_MS   = 50      -- kirim 20x per detik
 local LOST_MS   = 120000  -- teman dianggap keluar setelah diam selama ini (panjang, supaya pause/buka map tidak dianggap keluar)
 local FREEZE_MS = 700     -- data teman berhenti selama ini = dia sedang pause/buka map: tahan di tempat
 local KOSONGKAN = true    -- false = lalu lintas normal
-local BLOKIR_MOD = false  -- true = pemain dengan PRX/mod menu asing tidak bisa masuk Roleplay (isi DAFTAR_PUTIH dulu!)
--- Awalan nama modul yang boleh ada (huruf besar/kecil tidak dibedakan). Nama modul asli dilihat di roleplay.log
--- baris "roleplay: modul:". Tambahkan nama PRX resmi servermu di sini sebelum BLOKIR_MOD dinyalakan.
-local DAFTAR_PUTIH = { "eboot", "libsce", "libkernel", "libc", "libm", "libfios", "scripthook", "roleplay" }
+local BLOKIR_MOD = true   -- true = pemain yang memuat PRX di DAFTAR_BLOKIR tidak bisa Roleplay
+-- Nama modul yang diblokir, TANPA .prx/.sprx, huruf besar/kecil bebas. Modul lain dibiarkan.
+local DAFTAR_BLOKIR = { "scripthook", "beachmenu156", "velora", "oxagon_156", "dimz" }
+local CEK_MOD_MS = 5000   -- periksa ulang selama roleplay (PRX yang dimuat belakangan ikut tertangkap)
 local TANPA_PAUSE = true  -- true = pause/map tidak membekukan dunia (seperti GTA Online). Matikan kalau game error
 local PING_MS   = 1000    -- cek server tiap 1 detik saat roleplay
 local MATI_MS   = 5000    -- server dianggap mati setelah diam selama ini
@@ -31,6 +31,7 @@ local aktif = false                           -- true selama berada di roleplay
 local lastServer = 0                          -- terakhir kali ada balasan dari server
 
 local dikick = false
+local modMasuk                                -- diisi kalau PRX terlarang muncul di tengah sesi
 local namaPemain                              -- nama karakter (diisi sekali saat pertama masuk Roleplay)
 local curMale, curSkin                        -- karakter saat ini (dipakai untuk menyimpan status ke PC)
 local statusAwal, statusNow                   -- {lapar=,haus=}: dari database PC / nilai terakhir
@@ -761,20 +762,24 @@ local function skinMenu(v)
 end
 
 ---------------------------------------------------------------- cek PRX asing
--- return daftar nama modul yang tidak ada di DAFTAR_PUTIH (kosong = bersih), atau nil kalau tidak terbaca
-local function modulAsing()
+-- return nama modul terlarang pertama yang termuat, atau nil (bersih / daftar tidak terbaca)
+local terblokir = {}
+for _, nama in ipairs(DAFTAR_BLOKIR) do terblokir[nama:lower()] = true end
+local modulTercatat = {}   -- tiap nama cukup ditulis sekali ke log
+
+local function modulTerlarang()
   local daftar = native.modules()
   if not daftar then log("roleplay: daftar modul tidak terbaca"); return nil end
-  local asing = {}
+  local kena
   for nama in daftar:gmatch("[^\n]+") do
-    log("roleplay: modul: " .. nama)
-    local n, ok = nama:lower(), false
-    for _, p in ipairs(DAFTAR_PUTIH) do
-      if n:sub(1, #p) == p:lower() then ok = true; break end
+    if not modulTercatat[nama] then
+      modulTercatat[nama] = true
+      log("roleplay: modul: " .. nama)
     end
-    if not ok then asing[#asing + 1] = nama end
+    local dasar = nama:lower():gsub("%.s?prx$", "")
+    if terblokir[dasar] then kena = kena or nama end
   end
-  return asing
+  return kena
 end
 
 ---------------------------------------------------------------- dunia jalan terus saat pause
@@ -803,9 +808,11 @@ end
 
 ---------------------------------------------------------------- server mati
 local function keStoryMode()
-  local alasan = dikick and "kamu di-kick admin" or "server mati"
+  local alasan = modMasuk and ("PRX terlarang: " .. modMasuk)
+                 or dikick and "kamu di-kick admin" or "server mati"
   log("roleplay: " .. alasan .. ", kembali ke story mode")
   aktif = false                              -- hentikan semua aturan roleplay
+  native.micaktif(false)
   N.SET_USER_RADIO_CONTROL_ENABLED(true)
   akhiriTanpaPause()
   remote = nil; dropPed(); dropVeh()
@@ -825,13 +832,11 @@ end
 CreateThread(function()
   log("roleplay: script jalan")
   if not chooseMode() then return end      -- Story Mode: roleplay tidak aktif
-  local asing = modulAsing()
-  if asing and #asing > 0 then
-    log("roleplay: modul asing: " .. table.concat(asing, ", "))
-    if BLOKIR_MOD then
-      native.notify("roleplay: mod menu/PRX asing terdeteksi\n" .. asing[1] .. "\nRoleplay ditolak, kamu di story mode")
-      return
-    end
+  local kena = BLOKIR_MOD and modulTerlarang()
+  if kena then
+    log("roleplay: ditolak, PRX terlarang: " .. kena)
+    native.notify("roleplay: PRX terlarang terdeteksi\n" .. kena .. "\nRoleplay ditolak, kamu di story mode")
+    return
   end
   local ok, err = native.udp_open(SERVER_IP, PORT)
   if not ok then native.notify("roleplay: socket gagal\n" .. tostring(err)); return end
@@ -853,6 +858,7 @@ CreateThread(function()
   end
   curMale, curSkin = male, skin
   aktif = true
+  native.micaktif(true)
   mulaiMain = GetGameTimer()
   local firstTime = skin == nil
   local model
@@ -882,7 +888,7 @@ CreateThread(function()
     CreateThread(function() emptyOnce(); while aktif do emptyFrame(); Wait(0) end end)
   end
 
-  local lastSend, lastPing = 0, 0
+  local lastSend, lastPing, lastCek = 0, 0, 0
   local lastFrame = GetGameTimer()
   lastServer = lastFrame
   while true do
@@ -893,6 +899,11 @@ CreateThread(function()
     lastFrame = now
     receive(now, resumed and 2000 or 32)      -- habis pause: kuras paket menumpuk supaya posisi teman langsung terbaru
     if dikick or now - lastServer > MATI_MS then break end
+    if BLOKIR_MOD and now - lastCek >= CEK_MOD_MS then
+      lastCek = now
+      modMasuk = modulTerlarang()
+      if modMasuk then break end
+    end
     if now - lastPing >= PING_MS then lastPing = now; pingKirim = now; native.udp_send(MAGIC .. "L" .. id) end
     if now - lastSend >= SEND_MS then lastSend = now; sendState() end
     updateRemote(now)
