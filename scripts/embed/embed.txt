@@ -6,4 +6,4 @@ watermark.lua
 hud.lua
 kursi.lua
 crashlog.lua
-mabar_tes.lua
+mabar.lua
