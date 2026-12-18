@@ -9,7 +9,7 @@
 --   Di dalam : D-pad atas/bawah pilih item, kiri/kanan ubah jumlah (untuk beri), KOTAK pakai 1, R1 beri ke teman, O tutup
 --   (lepas L1 setelah terbuka; selama terbuka semua kontrol game dimatikan, sama seperti menu job dan admin)
 --
--- Cara dapat item: beli dari Pedagang (job.lua) masuk ke sini, bukan langsung dimakan. Skrip lain:
+-- Cara dapat item: beli di Warung atau dari Pedagang (job.lua) masuk ke sini, bukan langsung dimakan. Uang tampil di panel. Skrip lain:
 --   INVENTORY.tambah("roti", 2)  -> true kalau muat    INVENTORY.kurang("roti", 1)  INVENTORY.jumlah("roti")
 --   INVENTORY.muat("roti", 2)    INVENTORY.berat()     INVENTORY.terbuka()
 
@@ -137,6 +137,10 @@ local function gambar(daftar)
   rect(L, T, W, H, 24, 26, 30, 235)
   rect(L, T, W, 0.006, 70, 104, 135, 255)
   teks("INVENTORY", L + 0.02, T + 0.02, 0.62, 255)
+  if JOB and JOB.uang then                        -- uang selalu tampil di inventory
+    local uang = tostring(math.floor(JOB.uang())):reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")
+    teks("UANG  $" .. uang, L + 0.32, T + 0.028, 0.5, 120, 220, 120)
+  end
 
   -- bar berat (ikon timbangan diganti teks)
   local berat = INVENTORY.berat()
@@ -149,7 +153,7 @@ local function gambar(daftar)
   local top = T + 0.14
   if #daftar == 0 then
     teks("Inventory kosong", lt, top + 0.02, 0.42, 200)
-    teks("Beli makanan dari Pedagang", lt, top + 0.055, 0.34, 150)
+    teks("Beli makanan di Warung", lt, top + 0.055, 0.34, 150)
   else
     local awal = math.max(1, math.min(sel - 3, #daftar - TAMPIL + 1))
     for i = awal, math.min(#daftar, awal + TAMPIL - 1) do
