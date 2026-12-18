@@ -1109,26 +1109,42 @@ local function akhiriTanpaPause()
 end
 
 ---------------------------------------------------------------- server mati
+local function langkah(t) log("roleplay: keluar, " .. t) end
+
 local function keStoryMode()
   local alasan = modMasuk and ("PRX terlarang: " .. modMasuk)
                  or afk and "kamu di-kick dari server\n(diam / AFK lebih dari 1 menit)"
                  or dikick and "kamu di-kick admin" or "server mati"
   log("roleplay: " .. alasan:gsub("\n", " ") .. ", kembali ke story mode")
-  if idPemain then native.udp_send(MAGIC .. (afk and "F" or "Z") .. idPemain) end   -- relay melepas slot dan memberi tahu teman
-  aktif = false                              -- hentikan semua aturan roleplay
-  native.micaktif(false)
-  N.SET_USER_RADIO_CONTROL_ENABLED(true)
-  akhiriTanpaPause()
-  remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil; dropPed(); dropVeh()
-  native.udp_close()
-  native.notify("roleplay: " .. alasan .. "\nkembali ke story mode")
-  N.DO_SCREEN_FADE_OUT(1000)
+  langkah("1 lapor ke relay")
+  if idPemain then pcall(native.udp_send, MAGIC .. (afk and "F" or "Z") .. idPemain) end   -- relay melepas slot dan memberi tahu teman
+  aktif = false                              -- hentikan semua aturan roleplay (script lain ikut berhenti lewat aktif())
+  langkah("2 mic dan radio")
+  pcall(native.micaktif, false)
+  pcall(function() N.SET_USER_RADIO_CONTROL_ENABLED(true) end)
+  langkah("3 sesi solo")
+  pcall(akhiriTanpaPause)
+  langkah("4 hapus teman dan tutup socket")
+  pcall(function() remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil; dropPed(); dropVeh() end)
+  pcall(native.udp_close)
+  pcall(native.notify, "roleplay: " .. alasan .. "\nkembali ke story mode")
+  -- beri waktu script lain (kematian, job, dll) melihat aktif() = false dan membersihkan entity/blip miliknya
+  langkah("5 tunggu script lain bersih-bersih")
   Wait(1500)
-  -- memuat ulang save story terakhir: karakter, posisi, misi, dan ikon kembali normal
-  if not N.SHUTDOWN_AND_LOAD_MOST_RECENT_SAVE() then
-    N.DO_SCREEN_FADE_IN(800)
+  langkah("6 fade out")
+  pcall(function() N.DO_SCREEN_FADE_OUT(1000) end)
+  Wait(1500)
+  -- bekukan semua script Lua selama game memuat ulang save, supaya tidak ada native yang dipanggil
+  -- saat dunia sedang dibongkar (handle entity/blip jadi basi dan bisa membuat PS4 crash)
+  langkah("7 bekukan script lalu muat save")
+  if __bekukan then __bekukan(20000) end
+  local ok, hasil = pcall(function() return N.SHUTDOWN_AND_LOAD_MOST_RECENT_SAVE() end)
+  langkah("8 hasil muat save: ok=" .. tostring(ok) .. " hasil=" .. tostring(hasil))
+  if not ok or not hasil then
+    if __bekukan then __bekukan(0) end
+    pcall(function() N.DO_SCREEN_FADE_IN(800) end)
     log("roleplay: gagal memuat save")
-    native.notify("roleplay: gagal memuat save\ntutup lalu buka lagi gamenya")
+    pcall(native.notify, "roleplay: gagal memuat save\ntutup lalu buka lagi gamenya")
   end
 end
 
