@@ -12,3 +12,6 @@ job.lua
 bank.lua
 resource.lua
 jisung_admin.lua
+carry.lua
+senjata.lua
+taser.lua
