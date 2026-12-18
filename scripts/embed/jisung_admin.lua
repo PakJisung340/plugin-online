@@ -296,6 +296,8 @@ local function tekan(c) return N.IS_DISABLED_CONTROL_JUST_PRESSED(0, c) end
 local function tahan(c) return N.IS_DISABLED_CONTROL_PRESSED(0, c) end
 
 local tumpukan = {}   -- menu yang sedang terbuka; kosong = tertutup
+JISUNG_ADMIN = JISUNG_ADMIN or {}
+function JISUNG_ADMIN.terbuka() return #tumpukan > 0 end   -- dipakai inventory.lua
 local terakhirMinta = 0
 
 local function gambar()
