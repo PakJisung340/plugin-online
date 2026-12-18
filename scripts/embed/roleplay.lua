@@ -280,6 +280,7 @@ local function updateRemote(now)
   end
 
   if veh and (not exists(veh) or vehModel ~= r.veh) then dropVeh() end
+  if CARRY and CARRY.temanDigendong and CARRY.temanDigendong() then return end   -- teman sedang kugendong: posisinya diatur carry.lua
 
   -- teman penumpang di mobil yang kusetir: dudukkan di kursi penumpang mobilku (posisi ikut mobil)
   if r.veh == PENUMPANG then
