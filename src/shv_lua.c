@@ -54,7 +54,8 @@ static int g_hook_fires;
 static struct { void *p; size_t n; } g_blocks[MAX_BLOCKS];
 
 static const char PRELUDE[] =
-"local scripts, now = {}, 0\n"
+"local scripts, now, beku = {}, 0, 0\n"
+"function __bekukan(ms) beku = now + (ms or 0) end\n"
 "function GetGameTimer() return now end\n"
 "function Wait(ms) coroutine.yield(ms or 0) end\n"
 "function CreateThread(fn)\n"
@@ -63,6 +64,7 @@ static const char PRELUDE[] =
 "local lastErr\n"
 "function __tick(t)\n"
 "  now = t\n"
+"  if t < beku then return end\n"
 "  if type(onFrame) == 'function' then\n"
 "    local ok, e = pcall(onFrame)\n"
 "    if not ok and tostring(e) ~= lastErr then lastErr = tostring(e); log('error onFrame: ' .. lastErr) end\n"
