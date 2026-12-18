@@ -507,7 +507,7 @@ end
 local function aksiServis(v)
   local r = ROLEPLAY.teman()
   local vx, vy, vz = N.GET_ENTITY_COORDS(v, true)
-  local punyaTeman = r and r.veh ~= 0 and jarak(vx, vy, vz, r.x, r.y, r.z) < 6.0
+  local punyaTeman = r and r.veh > 0 and jarak(vx, vy, vz, r.x, r.y, r.z) < 6.0
   if not progres("Memperbaiki kendaraan...", 6000, "mini@repair", "fixing_a_ped") then return end
   if punyaTeman then
     kabarkan("perbaiki")
