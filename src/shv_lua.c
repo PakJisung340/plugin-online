@@ -176,6 +176,20 @@ static unsigned char *checked_addr(lua_State *l, int pidx, lua_Integer off, size
     return (unsigned char *)p + off;
 }
 
+/* native.dlc_tambah("/data/GoldHEN/Roleplay/dlc/uji/") -> ok(bool), pesan. ok=true kalau engine menerima packnya. */
+static int l_dlc_tambah(lua_State *l)
+{
+    char msg[160]; int r = shv_dlc_tambah(luaL_checkstring(l, 1), msg, sizeof msg);
+    lua_pushboolean(l, r == 1); lua_pushstring(l, msg); return 2;
+}
+
+/* native.dlc_proses() -> ok(bool), pesan */
+static int l_dlc_proses(lua_State *l)
+{
+    char msg[160]; int r = shv_dlc_proses(msg, sizeof msg);
+    lua_pushboolean(l, r == 1); lua_pushstring(l, msg); return 2;
+}
+
 static int l_peek(lua_State *l)
 {
     const char *k = luaL_checkstring(l, 2);
@@ -665,6 +679,7 @@ int shv_lua_init(void)
         { "peek", l_peek }, { "poke", l_poke }, { "joaat", l_joaat }, { "notify", l_notify },
         { "writefile", l_writefile }, { "readfile", l_readfile }, { "crashlog", l_crashlog }, { "meminfo", l_meminfo },
         { "idmesin", l_idmesin }, { "udp_open", l_udp_open }, { "udp_send", l_udp_send }, { "udp_recv", l_udp_recv }, { "udp_close", l_udp_close },
+        { "dlc_tambah", l_dlc_tambah }, { "dlc_proses", l_dlc_proses },
         { "ptt", l_ptt }, { "micaktif", l_micaktif }, { "modules", l_modules },
         { NULL, NULL }
     };
