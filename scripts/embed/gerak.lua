@@ -1,0 +1,193 @@
+-- gerak.lua: port pincang.lua, tunjuk.lua, angkat.lua (FiveM) untuk PS4, aktif selama mode Roleplay.
+--
+--   Pincang      : otomatis. Darah <= 159 jalan pincang, pulih saat darah > 160 (mis. setelah diobati medis).
+--   Angkat tangan: tahan L1 + tekan D-pad KIRI. Tekan lagi untuk menurunkan. Senjata tidak bisa dipakai saat tangan naik.
+--   Menunjuk     : tahan L1 + tekan D-pad KANAN. Tekan lagi untuk berhenti. Arah jari mengikuti kamera.
+--
+-- Tombol sengaja tidak bentrok dengan yang sudah dipakai: L1+X (menu admin), L1+D-pad atas (scoreboard),
+-- L1+SEGITIGA (menu job), SEGITIGA (aksi job), D-pad kanan tanpa L1 (sinyal ke medis saat sekarat).
+-- Catatan: animasi hanya terlihat di layar sendiri; teman tidak melihatnya karena relay belum mengirim animasi.
+
+local N = Native
+
+---------------------------------------------------------------- pengaturan
+local TOMBOL_MOD    = 205    -- L1 (ditahan)
+local TOMBOL_ANGKAT = 174    -- D-pad kiri
+local TOMBOL_TUNJUK = 175    -- D-pad kanan
+local DARAH_PINCANG = 159    -- sama atau di bawah ini: pincang
+local DARAH_PULIH   = 160    -- di atas ini: normal lagi
+local SET_PINCANG   = "move_m@injured"
+local DICT_ANGKAT   = "missminuteman_1ig_2"
+local ANIM_ANGKAT   = "handsup_enter"
+local DICT_TUNJUK   = "anim@mp_point"
+
+---------------------------------------------------------------- alat bantu
+local function ya(v) return v == true or (type(v) == "number" and v ~= 0) end
+local function me() return N.PLAYER_PED_ID() end
+local function aktif() return ROLEPLAY ~= nil and ROLEPLAY.aktif() end
+local function sekarat() return KEMATIAN ~= nil and KEMATIAN.sekarat end
+local function tekan(c) return ya(N.IS_DISABLED_CONTROL_JUST_PRESSED(0, c)) end
+local function tahan(c) return ya(N.IS_DISABLED_CONTROL_PRESSED(0, c)) end
+local function dikaki(ped) return ya(N.IS_PED_ON_FOOT(ped)) and not ya(N.IS_PED_RAGDOLL(ped)) and not sekarat() end
+
+local function muatAnim(dict)
+  N.REQUEST_ANIM_DICT(dict)
+  local t = GetGameTimer()
+  while not ya(N.HAS_ANIM_DICT_LOADED(dict)) and GetGameTimer() - t < 2000 do Wait(0) end
+  return ya(N.HAS_ANIM_DICT_LOADED(dict))
+end
+
+---------------------------------------------------------------- pincang (pincang.lua)
+local pincang = false
+
+local function pincangOn()
+  pincang = true
+  N.REQUEST_ANIM_SET(SET_PINCANG)
+  local t = GetGameTimer()
+  while not ya(N.HAS_ANIM_SET_LOADED(SET_PINCANG)) and GetGameTimer() - t < 2000 do Wait(0) end
+  N.SET_PED_MOVEMENT_CLIPSET(me(), SET_PINCANG, 1.0)
+end
+
+local function pincangOff()
+  pincang = false
+  local ped = me()
+  N.RESET_PED_MOVEMENT_CLIPSET(ped, 0.0)
+  N.RESET_PED_WEAPON_MOVEMENT_CLIPSET(ped)
+  N.RESET_PED_STRAFE_CLIPSET(ped)
+end
+
+---------------------------------------------------------------- angkat tangan (angkat.lua)
+local angkat = false
+
+local function angkatOn()
+  local ped = me()
+  if not muatAnim(DICT_ANGKAT) then return end
+  N.TASK_PLAY_ANIM(ped, DICT_ANGKAT, ANIM_ANGKAT, 8.0, 8.0, -1, 50, 0.0, false, false, false)
+  angkat = true
+end
+
+local function angkatOff()
+  angkat = false
+  N.STOP_ANIM_TASK(me(), DICT_ANGKAT, ANIM_ANGKAT, 1.0)
+end
+
+---------------------------------------------------------------- menunjuk (tunjuk.lua)
+local menunjuk = false
+local ptrHit, ptrAkhir, ptrNormal, ptrEntitas = native.alloc(4), native.alloc(32), native.alloc(32), native.alloc(4)
+
+local function tunjukOn()
+  local ped = me()
+  if not muatAnim(DICT_TUNJUK) then return end
+  N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, false, true, true, true)
+  N.SET_PED_CONFIG_FLAG(ped, 36, true)
+  N.TASK_MOVE_NETWORK_BY_NAME(ped, "task_mp_pointing", 0.5, false, DICT_TUNJUK, 24)
+  N.REMOVE_ANIM_DICT(DICT_TUNJUK)
+  menunjuk = true
+end
+
+local function tunjukOff()
+  local ped = me()
+  menunjuk = false
+  N.REQUEST_TASK_MOVE_NETWORK_STATE_TRANSITION(ped, "Stop")
+  if not ya(N.IS_PED_INJURED(ped)) then N.CLEAR_PED_SECONDARY_TASK(ped) end
+  if not ya(N.IS_PED_IN_ANY_VEHICLE(ped, true)) then N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, true, true, true, true) end
+  N.SET_PED_CONFIG_FLAG(ped, 36, false)
+  N.CLEAR_PED_SECONDARY_TASK(ped)
+end
+
+-- apakah ada benda di depan tangan (jari ditekuk kalau terhalang); galat native dianggap tidak terhalang
+local function terhalang(ped, x, y, z)
+  local ok, hasil = pcall(function()
+    native.poke(ptrHit, "i32", 0)
+    local ray = N.START_SHAPE_TEST_CAPSULE(x, y, z - 0.2, x, y, z + 0.2, 0.4, 95, ped, 7)
+    N.GET_SHAPE_TEST_RESULT(ray, ptrHit, ptrAkhir, ptrNormal, ptrEntitas)
+    return native.peek(ptrHit, "i32") ~= 0
+  end)
+  return ok and hasil or false
+end
+
+local function perbaruiTunjuk(ped)
+  local pitch = N.GET_GAMEPLAY_CAM_RELATIVE_PITCH()
+  if pitch < -70.0 then pitch = -70.0 elseif pitch > 42.0 then pitch = 42.0 end
+  pitch = (pitch + 70.0) / 112.0
+
+  local head = N.GET_GAMEPLAY_CAM_RELATIVE_HEADING()
+  local c, s = math.cos(math.rad(head)), math.sin(math.rad(head))
+  if head < -180.0 then head = -180.0 elseif head > 180.0 then head = 180.0 end
+  head = (head + 180.0) / 360.0
+
+  local x, y, z = N.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ped, (c * -0.2) - (s * (0.4 * head + 0.3)),
+                                                           (s * -0.2) + (c * (0.4 * head + 0.3)), 0.6)
+  local blokir = terhalang(ped, x, y, z)
+  N.SET_TASK_MOVE_NETWORK_SIGNAL_FLOAT(ped, "Pitch", pitch)
+  N.SET_TASK_MOVE_NETWORK_SIGNAL_FLOAT(ped, "Heading", head * -1.0 + 1.0)
+  N.SET_TASK_MOVE_NETWORK_SIGNAL_BOOL(ped, "isBlocked", blokir)
+  N.SET_TASK_MOVE_NETWORK_SIGNAL_BOOL(ped, "isFirstPerson", N.GET_CAM_VIEW_MODE_FOR_CONTEXT(N.GET_CAM_ACTIVE_VIEW_MODE_CONTEXT()) == 4)
+end
+
+---------------------------------------------------------------- loop
+local function bersihkan()
+  if pincang then pincangOff() end
+  if angkat then angkatOff() end
+  if menunjuk then tunjukOff() end
+end
+
+CreateThread(function()                       -- pincang: cukup dicek 4x per detik
+  local ulang = 0
+  while true do
+    if aktif() then
+      local hp = N.GET_ENTITY_HEALTH(me())
+      if hp <= DARAH_PINCANG and not pincang then pincangOn()
+      elseif pincang and hp > DARAH_PULIH then pincangOff()
+      elseif pincang then
+        ulang = ulang + 1
+        if ulang >= 8 then ulang = 0; N.SET_PED_MOVEMENT_CLIPSET(me(), SET_PINCANG, 1.0) end   -- game kadang mereset gaya jalan
+      end
+    elseif pincang then
+      pincangOff()
+    end
+    Wait(250)
+  end
+end)
+
+CreateThread(function()                       -- angkat tangan dan menunjuk: tiap frame
+  local cekAnim = 0
+  while true do
+    if aktif() then
+      local ped = me()
+      if tahan(TOMBOL_MOD) then
+        if tekan(TOMBOL_ANGKAT) then
+          if angkat then angkatOff()
+          elseif dikaki(ped) then
+            if menunjuk then tunjukOff() end
+            angkatOn()
+          end
+        elseif tekan(TOMBOL_TUNJUK) then
+          if menunjuk then tunjukOff()
+          elseif dikaki(ped) then
+            if angkat then angkatOff() end
+            tunjukOn()
+          end
+        end
+      end
+
+      if angkat then
+        for _, c in ipairs({ 24, 25, 140, 141, 142, 257 }) do N.DISABLE_CONTROL_ACTION(0, c, true) end   -- tembak, bidik, pukul
+        local now = GetGameTimer()
+        if not dikaki(ped) then angkatOff()
+        elseif now - cekAnim >= 500 then
+          cekAnim = now
+          if not ya(N.IS_ENTITY_PLAYING_ANIM(ped, DICT_ANGKAT, ANIM_ANGKAT, 3)) then angkat = false end   -- dibatalkan job/animasi lain
+        end
+      end
+
+      if menunjuk then
+        if not dikaki(ped) or not ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) then tunjukOff()
+        else perbaruiTunjuk(ped) end
+      end
+    elseif angkat or menunjuk then
+      bersihkan()
+    end
+    Wait(0)
+  end
+end)
