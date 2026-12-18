@@ -1126,7 +1126,12 @@ local function keStoryMode()
   langkah("3 sesi solo")
   pcall(akhiriTanpaPause)
   langkah("4 hapus teman dan tutup socket")
-  pcall(function() remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil; dropPed(); dropVeh() end)
+  pcall(function()
+    -- pemain bisa sedang duduk di mobil bayangan (penumpang): keluarkan dulu sebelum mobilnya dihapus
+    local me = N.PLAYER_PED_ID()
+    if veh and exists(veh) and N.GET_VEHICLE_PED_IS_IN(me, false) == veh then N.CLEAR_PED_TASKS_IMMEDIATELY(me) end
+    remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil; dropPed(); dropVeh()
+  end)
   pcall(native.udp_close)
   pcall(native.notify, "roleplay: " .. alasan .. "\nkembali ke story mode")
   -- beri waktu script lain (kematian, job, dll) melihat aktif() = false dan membersihkan entity/blip miliknya
