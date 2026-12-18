@@ -404,6 +404,7 @@ local function ambilJob(id)
   lapor(j and ("kamu sekarang " .. j.nama) or "kamu sekarang pengangguran")
 end
 
+function JOB.diborgol() return borgol end              -- dipakai carry.lua: yang diborgol tidak boleh menggendong / digendong
 function JOB.menuTerbuka() return menu ~= nil end   -- dipakai inventory.lua supaya tidak membuka di atas menu job
 function JOB.jumlah() return #JOBS end
 function JOB.namaJob(id) return JOBS[id] and JOBS[id].nama or "?" end
@@ -648,6 +649,8 @@ function JOB.pesan(isi)
   elseif cmd == "tx_dibayar" then
     local n = angka(t[2], 5000)
     if n and n > 0 then JOB.tambahUang(n); lapor("tarif diterima\n+" .. rupiah(n)) end
+  elseif PESAN_EKSTRA and PESAN_EKSTRA[cmd] then        -- pesan dari script lain (carry.lua, senjata.lua): PESAN_EKSTRA.<perintah>(t)
+    PESAN_EKSTRA[cmd](t)
   end
 end
 
