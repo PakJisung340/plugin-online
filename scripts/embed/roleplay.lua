@@ -724,6 +724,45 @@ end
 
 local function benar(v) return v == true or (type(v) == "number" and v ~= 0) end
 
+-- header menu pause: baris 1 = nama karakter, baris 2 = hari + jam game, baris 3 = uang di kantong (job.lua)
+local HARI = { "MINGGU", "SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU" }
+
+local function uangKantong()
+  if JOB and JOB.uang then return JOB.uang() end
+  return jobNow and jobNow.uang or 0
+end
+
+local function teksUang(n)
+  local s = tostring(math.floor(n)):reverse():gsub("(%d%d%d)", "%1."):reverse()
+  return "$" .. (s:gsub("^%.", ""))
+end
+
+local function teksHariJam()
+  local h, m, d = N.GET_CLOCK_HOURS(), N.GET_CLOCK_MINUTES(), N.GET_CLOCK_DAY_OF_WEEK()
+  if not (tonumber(h) and tonumber(m) and tonumber(d)) then return "" end
+  return string.format("%s %02d:%02d", HARI[(math.floor(d) % 7) + 1], h, m)
+end
+
+-- return true kalau game menerima pengaturan header
+local function pasangHeader()
+  if not (aktif and namaPemain) then return false end
+  if not benar(N.IS_PAUSE_MENU_ACTIVE()) then return false end
+  if not benar(N.BEGIN_SCALEFORM_MOVIE_METHOD_ON_FRONTEND_HEADER("SET_HEADING_DETAILS")) then return false end
+  N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING(namaPemain)
+  N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING(teksHariJam())
+  N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING(teksUang(uangKantong()))
+  N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_BOOL(false)
+  N.END_SCALEFORM_MOVIE_METHOD()
+  return true
+end
+
+-- cadangan: dipasang juga dari onFrame (titik lain dalam frame), kalau game menimpa header setelah thread kita
+local prevOnFrameHeader = onFrame
+function onFrame()
+  if prevOnFrameHeader then prevOnFrameHeader() end
+  pcall(pasangHeader)
+end
+
 -- nama di header menu pause diganti dengan nama karakter
 -- Tiap kali menu pause dibuka, satu baris diagnosis ditulis ke roleplay.log.
 local function jagaNamaPause()
@@ -731,7 +770,7 @@ local function jagaNamaPause()
     log("roleplay: penjaga nama pause jalan, nama=" .. tostring(namaPemain))
     local terbuka, mulai, coba, kena, dicatat = false, 0, 0, 0, false
     local function catat()
-      log("roleplay: header pause: dicoba " .. coba .. "x, diterima " .. kena .. "x, nama=" .. tostring(namaPemain))
+      log("roleplay: header pause: dicoba " .. coba .. "x, diterima " .. kena .. "x, nama=" .. tostring(namaPemain) .. ", uang=" .. tostring(uangKantong()))
       dicatat = true
     end
     while aktif do
@@ -739,14 +778,7 @@ local function jagaNamaPause()
         if not terbuka then terbuka, mulai, coba, kena, dicatat = true, GetGameTimer(), 0, 0, false; log("roleplay: menu pause terbuka") end
         if namaPemain then
           coba = coba + 1
-          if benar(N.BEGIN_SCALEFORM_MOVIE_METHOD_ON_FRONTEND_HEADER("SET_HEADING_DETAILS")) then
-            kena = kena + 1
-            N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING(namaPemain)
-            N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING("")
-            N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_PLAYER_NAME_STRING("")
-            N.SCALEFORM_MOVIE_METHOD_ADD_PARAM_BOOL(false)
-            N.END_SCALEFORM_MOVIE_METHOD()
-          end
+          if pasangHeader() then kena = kena + 1 end
         end
         if not dicatat and GetGameTimer() - mulai > 2000 then catat() end
         Wait(0)
