@@ -158,3 +158,29 @@ CreateThread(function()
     Wait(0)
   end
 end)
+
+---------------------------------------------------------------- tes pack DLC (HANYA aktif kalau file flag ada)
+-- Buat /data/GoldHEN/Roleplay/dlc_test.txt berisi:
+--   baris 1: awalan path pack, berakhir "/", contoh /data/GoldHEN/Roleplay/dlc/uji/   (di dalamnya harus ada dlc.rpf)
+--   baris 2 (opsional): kata "proses" -> setelah pack diterima, daftar pack juga diproses (mount + setup2.xml)
+-- Tahap 1 hanya mendaftarkan pack. Tahap 2 (proses) adalah yang berisiko crash kalau dlc.rpf bukan format PS4 yang benar.
+-- Setiap langkah dicatat ke roleplay.log dengan awalan "dlc:". Dijalankan sekali per proses game.
+CreateThread(function()
+  local isi = native.readfile("dlc_test")
+  if not isi or isi == "" then return end                              -- tidak ada flag: tidak melakukan apa-apa
+  local awalan = isi:match("^%s*(%S+)")
+  local proses = isi:match("\n%s*proses") ~= nil
+  log("dlc: flag tes ada, awalan=" .. tostring(awalan) .. (proses and ", dengan proses" or ", hanya daftar"))
+  while not (ROLEPLAY and ROLEPLAY.aktif()) do Wait(500) end           -- tunggu masuk Roleplay
+  Wait(8000)                                                            -- beri waktu game selesai memuat
+  local ok, pesan = native.dlc_tambah(awalan)
+  log("dlc: tambah -> " .. tostring(ok) .. " | " .. tostring(pesan))
+  native.notify("dlc tambah: " .. tostring(pesan))
+  if ok and proses then
+    Wait(3000)
+    log("dlc: memproses daftar pack (kalau game mati setelah baris ini, penyebabnya ProcessList / format dlc.rpf)")
+    local ok2, pesan2 = native.dlc_proses()
+    log("dlc: proses -> " .. tostring(ok2) .. " | " .. tostring(pesan2))
+    native.notify("dlc proses: " .. tostring(pesan2))
+  end
+end)
