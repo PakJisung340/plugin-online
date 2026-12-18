@@ -5,6 +5,7 @@ roleplay.lua
 scoreboard.lua
 status.lua
 tenang.lua
+gerak.lua
 kematian.lua
 job.lua
 resource.lua
