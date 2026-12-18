@@ -3,7 +3,7 @@
 -- digambar dengan DRAW_RECT + teks bawaan game karena PS4 tidak punya NUI/HTML. Lokasi ATM dan bank diambil dari resource
 -- aslinya. Pengganti ATM/toko bawaan GTA (yang dimatikan di roleplay.lua).
 --
--- Cara pakai: berdiri di dekat ATM (lingkaran hijau) atau loket bank (lingkaran biru, ikon Bank di peta), tekan SEGITIGA.
+-- Cara pakai: berdiri di dekat ATM (lingkaran hijau; semua prop ATM di peta ikut terdeteksi) atau loket bank (lingkaran biru, ikon Bank di peta), tekan SEGITIGA.
 --   Layar sidik jari: X memindai, O keluar.
 --   Menu utama: atas/bawah pilih Deposit / Withdraw / Transfer, X ok, O keluar.
 --   Setor / tarik / transfer: atas/bawah pindah (Back, kolom jumlah, Confirm), kiri/kanan jumlah cepat,
@@ -91,7 +91,7 @@ end
 
 ---------------------------------------------------------------- teks UI
 -- "en" = teks persis seperti UI-en.html (new_banking), "id" = terjemahan Indonesia.
-local BAHASA = "en"
+local BAHASA = "id"
 local STR = {
   en = {
     keluar = "Leave ATM", selamat = "Welcome", saldo = "Account balance:",
@@ -244,6 +244,8 @@ local BTN = {                          -- { warna tombol, warna teks kecil }
 local GRAD_ATAS  = { hex(0xc8db2b), hex(0x268f3a) }     -- topbar
 local GRAD_TUNGGU = { hex(0xd8ed2e), hex(0x268f3a) }    -- layar sidik jari
 
+local LOGO_TEKS = "JISUNG PATCH"           -- tulisan pada logo (topbar dan layar sidik jari)
+
 local function campur(a, b, t)
   if t < 0 then t = 0 elseif t > 1 then t = 1 end
   return { a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t }
@@ -392,8 +394,19 @@ local function ikon(jenis, cx, cy, k, c, a, klip)
   end
 end
 
+-- bingkai pilihan: semua pilihan selalu punya kotak; yang sedang dipilih bingkainya tebal gelap + garis putih di dalam
+local BINGKAI_GELAP = { 20, 20, 20 }
+local function bingkaiPilihan(x, y, w, h, tipis, pilih)
+  if pilih then
+    garis(x, y, w, h, 5, BINGKAI_GELAP, 255)
+    R(x, y, w, 2, C.putih); R(x, y + h - 2, w, 2, C.putih); R(x, y, 2, h, C.putih); R(x + w - 2, y, 2, h, C.putih)
+  else
+    garis(x, y, w, h, 2, tipis, 255)
+  end
+end
+
 -- tombol .btn (236 x 77): warna, ikon besar pudar, ikon kecil, judul HURUF BESAR + subjudul
-local function tombol(x, y, w, h, kunci, judul, sub, besar, kecil, pilih)
+local function tombol(x, y, w, h, kunci, judul, sub, besar, kecil, pilih, statis)
   local wr = BTN[kunci]
   local klip = { x, y, x + w, y + h }
   R(x, y, w, h, wr[1])
@@ -405,7 +418,7 @@ local function tombol(x, y, w, h, kunci, judul, sub, besar, kecil, pilih)
   end
   T(string.upper(judul), tx, y + 29.5, 22, C.putih)
   T(sub, tx, y + 52, 15, wr[2])
-  if pilih then garis(x, y, w, h, 3, C.putih, 235) end
+  if not statis then bingkaiPilihan(x, y, w, h, wr[2], pilih) end
 end
 
 ---------------------------------------------------------------- GAMBAR: topbar
@@ -416,10 +429,8 @@ local function topbar()
   isiPoligon(jajar(391, -20, 430, 120, 33, -10), C.putih, 51, klip, 3)
   isiPoligon(jajar(820, 55, 200, 60, 33, -10), C.putih, 51, klip, 3)
   -- logo INDOGUYS BANK (logo-top.png, 108 x 32)
-  R(20, 14, 34, 32, C.hitam); R(22, 16, 30, 28, hex(0x1f6e2c))
-  T("V", 37, 30, 24, C.putih, "tengah")
-  T("INDOGUYS BANK", 59, 27, 14, C.hitam)
-  R(57, 35, 71, 5, { 225, 0, 0 })
+  T(LOGO_TEKS, 20, 24, 15, C.hitam)
+  R(20, 34, 108, 5, { 225, 0, 0 })
   -- Leave ATM >
   local tw = lebar(S.keluar, 20)
   T(S.keluar, 845 - tw, 29.5, 20, C.putih)
@@ -495,10 +506,10 @@ local function layarUmum(u)
 end
 
 ---------------------------------------------------------------- GAMBAR: layar setor / tarik / transfer
-local function kotakInput(x, y, w, tanya, pilih)
+local function kotakInput(x, y, w, tanya, pilih, bisa)
   sombra(x, y, w, 147); R(x, y, w, 147, C.putih)
   T(tanya, x + 30, y + 40, 17, C.teks)
-  if pilih then garis(x, y, w, 147, 3, C.hijau, 255) end
+  if bisa then bingkaiPilihan(x, y, w, 147, { 170, 170, 170 }, pilih) end
 end
 
 local function layarSub(u)
@@ -506,18 +517,18 @@ local function layarSub(u)
   R(0, 0, 900, 600, C.latar)
   topbar()
   local kunci = L == "setor" and "biru" or L == "tarik" and "ungu" or "oranye"
-  tombol(60, 119, 464, 77, kunci, S["ban_" .. L .. "_t"], S["ban_" .. L .. "_s"], nil, nil, false)
+  tombol(60, 119, 464, 77, kunci, S["ban_" .. L .. "_t"], S["ban_" .. L .. "_s"], nil, nil, false, true)
   tombol(584, 119, 236, 77, "abu", S.kembali_t, S.kembali_s, "bar", "panah", u.sel == 1)
   local nilai = u.jml[L] or 0
   local teksNilai, warna = nilai > 0 and (tostring(nilai) .. " $") or "0 $", nilai > 0 and C.uang or C.hijau
   if L == "transfer" then
-    kotakInput(60, 256, 360, S.tanya_transfer, u.sel == 2)
+    kotakInput(60, 256, 360, S.tanya_transfer, u.sel == 2, true)
     T(teksNilai, 240, 341, 35, warna, "tengah")
     kotakInput(480, 256, 360, S.tanya_ke, false)
     local ada = ROLEPLAY and ROLEPLAY.teman and ROLEPLAY.teman()
     T(ada and S.ke_ada or S.ke_kosong, 660, 341, 28, ada and C.uang or C.hijau, "tengah")
   else
-    kotakInput(60, 256, 780, S["tanya_" .. L], u.sel == 2)
+    kotakInput(60, 256, 780, S["tanya_" .. L], u.sel == 2, true)
     T(teksNilai, 450, 341, 60, warna, "tengah")
     local info = L == "setor" and (S.info_tunai .. uang(JOB and JOB.uang and JOB.uang() or 0)) or (S.info_saldo .. uang(saldo))
     T(info, 810, 286, 15, C.abuTeks, "kanan")
@@ -567,10 +578,8 @@ local function layarTunggu(u)
     isiPoligon(jajar(px, py, s[3], s[4], 33, -9), C.putih, 26, klip, 4)
   end
   -- logo besar (logo-big.png 318 x 93)
-  R(291, 70, 88, 93, C.hitam); R(295, 74, 80, 85, hex(0x1f6e2c))
-  T("V", 335, 116, 66, C.putih, "tengah")
-  T("INDOGUYS BANK", 391, 98, 30, C.hitam)
-  R(381, 137, 228, 14, { 230, 0, 0 })
+  T(LOGO_TEKS, 450, 110, 36, C.hitam, "tengah")
+  R(291, 137, 318, 14, { 230, 0, 0 })
   -- "Please confirm it / with your Fingerprint"
   Tbaris(450, 253, 30, { { S.sidik_a, C.teks }, { S.sidik_b, C.putih } })
   local baris2 = { { S.sidik_c, C.putih }, { S.sidik_d, C.teks } }
@@ -762,6 +771,38 @@ function BANK.balasan(n)
   end
 end
 
+---------------------------------------------------------------- semua prop ATM di dunia (selain daftar koordinat di atas)
+local MODEL_ATM = { "prop_atm_01", "prop_atm_02", "prop_atm_03", "prop_fleeca_atm", "v_5_b_atm1", "v_5_b_atm2" }
+local RADIUS_PROP = 1.9
+local hashAtm
+local atmProp = {}          -- ATM terdekat tiap model dalam jarak TAMPIL_JARAK: { x, y, z, tanpaMarker }
+local atmCek = 0
+
+local function pindaiAtmProp(x, y, z)
+  local now = GetGameTimer()
+  if now < atmCek then return end
+  atmCek = now + 300
+  if not hashAtm then
+    hashAtm = {}
+    for i, nama in ipairs(MODEL_ATM) do hashAtm[i] = native.joaat(nama) end
+  end
+  atmProp = {}
+  for _, h in ipairs(hashAtm) do
+    local o = N.GET_CLOSEST_OBJECT_OF_TYPE(x, y, z, TAMPIL_JARAK, h, false, false, false)
+    if o and o ~= 0 then
+      local ox, oy, oz = N.GET_ENTITY_COORDS(o, true)
+      if type(ox) == "number" then
+        local dobel = false                        -- sudah ada lingkaran dari daftar koordinat: jangan gambar dua kali
+        for _, p in ipairs(ATM) do
+          local dx, dy = ox - p[1], oy - p[2]
+          if dx * dx + dy * dy < 2.5 * 2.5 then dobel = true; break end
+        end
+        atmProp[#atmProp + 1] = { ox, oy, oz, dobel }
+      end
+    end
+  end
+end
+
 ---------------------------------------------------------------- loop
 local function titikDekat()
   local x, y, z = N.GET_ENTITY_COORDS(me(), true)
@@ -783,6 +824,17 @@ local function titikDekat()
         false, false, 2, false, nil, nil, false)
       if d2 < RADIUS_ATM * RADIUS_ATM and math.abs(z - p[3]) < 2.0 then dekat = dekat or "ATM" end
     end
+  end
+  pindaiAtmProp(x, y, z)
+  for _, p in ipairs(atmProp) do
+    local dx, dy = x - p[1], y - p[2]
+    local d = math.sqrt(dx * dx + dy * dy)
+    if not p[4] and d > 0.01 then               -- lingkaran digeser 0.7 m ke arah pemain supaya tidak tertutup badan ATM
+      local k = math.min(0.7, d) / d
+      N.DRAW_MARKER(1, p[1] + dx * k, p[2] + dy * k, z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7, 0.7, 0.5, 90, 220, 110, 110,
+        false, false, 2, false, nil, nil, false)
+    end
+    if d < RADIUS_PROP and math.abs(z - p[3]) < 2.5 then dekat = dekat or "ATM" end
   end
   return dekat
 end
