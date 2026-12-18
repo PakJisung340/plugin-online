@@ -86,4 +86,10 @@ int shv_call_addr(uint64_t va, const uint64_t *args, uint32_t argc, uint64_t *re
  * yang diterima; return -1 kalau bukan. */
 int shv_call_va(uint64_t va, const uint64_t *args, uint32_t argc, uint64_t *ret);
 
+
+/* Pack DLC saat runtime (build console). Semua memeriksa signature fungsi engine sebelum memanggil. */
+void shv_dlc_diag(char *msg, size_t n);
+int  shv_dlc_tambah(const char *awalan, char *msg, size_t n);
+int  shv_dlc_proses(char *msg, size_t n);
+
 #endif
