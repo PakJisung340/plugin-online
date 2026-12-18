@@ -77,6 +77,15 @@ end
 local function dropPed() delete(N.DELETE_PED, ped);     ped, pedModel, skinTerapan = nil, nil, nil end
 local function dropVeh() delete(N.DELETE_VEHICLE, veh); veh, vehModel = nil, nil end
 
+-- teman keluar / di-kick / putus: model karakternya (dan mobilnya) langsung dihapus
+local function temanKeluar()
+  if not (remote or ped or veh) then return end
+  remote = nil; skinTemanRaw = nil
+  dropPed(); dropVeh(); frozen = false
+  native.notify("roleplay: teman keluar")
+  log("roleplay: teman keluar (diberi tahu server)")
+end
+
 local function loaded(model)
   if not N.IS_MODEL_IN_CDIMAGE(model) then return false end
   N.REQUEST_MODEL(model)
@@ -155,6 +164,7 @@ local function receive(now, maxPkt)
     local jenis = d:sub(1, 7)
     if jenis == MAGIC .. "A" then ROLEPLAY.admin = d:sub(8, 8) == "1" end      -- dari server.cfg
     if jenis == MAGIC .. "Q" then dikick = true end
+    if jenis == MAGIC .. "Y" then temanKeluar() end                -- server: pemain lain sudah keluar
     if jenis == MAGIC .. "V" then skinTemanRaw = d:sub(8) end      -- tampilan karakter teman
     if jenis == MAGIC .. "P" then
       local baru = {}
@@ -952,7 +962,7 @@ local function keStoryMode()
                  or afk and "kamu di-kick dari server\n(diam / AFK lebih dari 1 menit)"
                  or dikick and "kamu di-kick admin" or "server mati"
   log("roleplay: " .. alasan:gsub("\n", " ") .. ", kembali ke story mode")
-  if afk and idPemain then native.udp_send(MAGIC .. "F" .. idPemain) end   -- relay mencatat dan melepas slot
+  if idPemain then native.udp_send(MAGIC .. (afk and "F" or "Z") .. idPemain) end   -- relay melepas slot dan memberi tahu teman
   aktif = false                              -- hentikan semua aturan roleplay
   native.micaktif(false)
   N.SET_USER_RADIO_CONTROL_ENABLED(true)
