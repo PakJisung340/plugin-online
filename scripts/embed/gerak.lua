@@ -6,7 +6,8 @@
 --
 -- Tombol sengaja tidak bentrok dengan yang sudah dipakai: L1+X (menu admin), L1+D-pad atas (scoreboard),
 -- L1+SEGITIGA (menu job), SEGITIGA (aksi job), D-pad kanan tanpa L1 (sinyal ke medis saat sekarat).
--- Catatan: animasi hanya terlihat di layar sendiri; teman tidak melihatnya karena relay belum mengirim animasi.
+-- Sinkron: status ketiganya dikirim ke relay (paket "G") dan diterapkan ke ped teman di layar masing-masing.
+-- Relay.py harus versi yang meneruskan paket "G"; relay lama tetap jalan, hanya animasi teman tidak terlihat.
 
 local N = Native
 
@@ -73,6 +74,7 @@ end
 
 ---------------------------------------------------------------- menunjuk (tunjuk.lua)
 local menunjuk = false
+local sPitch, sHead, sBlok = 50, 50, 0          -- arah jari terakhir (0..100) untuk dikirim ke teman
 local ptrHit, ptrAkhir, ptrNormal, ptrEntitas = native.alloc(4), native.alloc(32), native.alloc(32), native.alloc(4)
 
 local function tunjukOn()
@@ -119,6 +121,7 @@ local function perbaruiTunjuk(ped)
   local x, y, z = N.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ped, (c * -0.2) - (s * (0.4 * head + 0.3)),
                                                            (s * -0.2) + (c * (0.4 * head + 0.3)), 0.6)
   local blokir = terhalang(ped, x, y, z)
+  sPitch, sHead, sBlok = math.floor(pitch * 100 + 0.5), math.floor(head * 100 + 0.5), blokir and 1 or 0
   N.SET_TASK_MOVE_NETWORK_SIGNAL_FLOAT(ped, "Pitch", pitch)
   N.SET_TASK_MOVE_NETWORK_SIGNAL_FLOAT(ped, "Heading", head * -1.0 + 1.0)
   N.SET_TASK_MOVE_NETWORK_SIGNAL_BOOL(ped, "isBlocked", blokir)
@@ -187,6 +190,113 @@ CreateThread(function()                       -- angkat tangan dan menunjuk: tia
       end
     elseif angkat or menunjuk then
       bersihkan()
+    end
+    Wait(0)
+  end
+end)
+
+---------------------------------------------------------------- sinkron dengan teman
+-- kirim: tiap status berubah (maks 10x/detik saat menunjuk) dan sebagai denyut tiap 2,5 detik
+local lastPayload, lastKirim = "", 0
+CreateThread(function()
+  while true do
+    if aktif() and ROLEPLAY.kirimGerak then
+      local now = GetGameTimer()
+      local payload = string.format("%d%d%d %d %d %d", pincang and 1 or 0, angkat and 1 or 0, menunjuk and 1 or 0,
+        menunjuk and sPitch or 50, menunjuk and sHead or 50, menunjuk and sBlok or 0)
+      if (payload ~= lastPayload and now - lastKirim >= 100) or now - lastKirim >= 2500 then
+        lastPayload, lastKirim = payload, now
+        ROLEPLAY.kirimGerak(payload)
+      end
+    end
+    Wait(50)
+  end
+end)
+
+-- terima: terapkan ke ped teman. Dicek ulang bila ped dibuat ulang, atau animasinya terhapus tugas lain.
+local tPed, tPincang, tAngkat, tTunjuk = nil, false, false, false
+local tCekPincang, tCekAnim = 0, 0
+
+local function temanReset(ped)
+  if ped and ya(N.DOES_ENTITY_EXIST(ped)) then
+    if tPincang then N.RESET_PED_MOVEMENT_CLIPSET(ped, 0.0) end
+    if tAngkat then N.STOP_ANIM_TASK(ped, DICT_ANGKAT, ANIM_ANGKAT, 1.0) end
+    if tTunjuk then
+      N.REQUEST_TASK_MOVE_NETWORK_STATE_TRANSITION(ped, "Stop")
+      N.CLEAR_PED_SECONDARY_TASK(ped)
+      N.SET_PED_CONFIG_FLAG(ped, 36, false)
+    end
+  end
+  tPincang, tAngkat, tTunjuk = false, false, false
+end
+
+CreateThread(function()
+  while true do
+    local ped = aktif() and ROLEPLAY.pedTeman and ROLEPLAY.pedTeman() or nil
+    local raw = ped and ROLEPLAY.gerakTeman and ROLEPLAY.gerakTeman() or nil
+    if ped ~= tPed then                       -- ped baru / hilang: status lama tidak berlaku lagi
+      tPed, tPincang, tAngkat, tTunjuk = ped, false, false, false
+    end
+    local p, a, t, pitch, head, blok = 0, 0, 0, 50, 50, 0
+    if raw then
+      local m1, m2, m3, m4, m5, m6, m7 = raw:match("^([01])([01])([01]) (%d+) (%d+) ([01])$")
+      if m1 then p, a, t, pitch, head, blok = tonumber(m1), tonumber(m2), tonumber(m3), tonumber(m4), tonumber(m5), tonumber(m6) end
+    end
+    if ped then
+      local now = GetGameTimer()
+      local dimobil = ya(N.IS_PED_IN_ANY_VEHICLE(ped, false))
+      if dimobil then a, t = 0, 0 end
+
+      -- pincang
+      if p == 1 and (not tPincang or now - tCekPincang >= 2000) then
+        if not tPincang then
+          N.REQUEST_ANIM_SET(SET_PINCANG)
+          if ya(N.HAS_ANIM_SET_LOADED(SET_PINCANG)) then tPincang = true end
+        end
+        if tPincang then tCekPincang = now; N.SET_PED_MOVEMENT_CLIPSET(ped, SET_PINCANG, 1.0) end
+      elseif p == 0 and tPincang then
+        tPincang = false
+        N.RESET_PED_MOVEMENT_CLIPSET(ped, 0.0)
+      end
+
+      -- angkat tangan
+      if a == 1 then
+        if not tAngkat or now - tCekAnim >= 500 then
+          tCekAnim = now
+          if not ya(N.IS_ENTITY_PLAYING_ANIM(ped, DICT_ANGKAT, ANIM_ANGKAT, 3)) and muatAnim(DICT_ANGKAT) then
+            N.TASK_PLAY_ANIM(ped, DICT_ANGKAT, ANIM_ANGKAT, 8.0, 8.0, -1, 50, 0.0, false, false, false)
+          end
+          tAngkat = true
+        end
+      elseif tAngkat then
+        tAngkat = false
+        N.STOP_ANIM_TASK(ped, DICT_ANGKAT, ANIM_ANGKAT, 1.0)
+      end
+
+      -- menunjuk
+      if t == 1 then
+        if not tTunjuk or not ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) then
+          if muatAnim(DICT_TUNJUK) then
+            N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, false, true, true, true)
+            N.SET_PED_CONFIG_FLAG(ped, 36, true)
+            N.TASK_MOVE_NETWORK_BY_NAME(ped, "task_mp_pointing", 0.5, false, DICT_TUNJUK, 24)
+            N.REMOVE_ANIM_DICT(DICT_TUNJUK)
+            tTunjuk = true
+          end
+        end
+        if tTunjuk and ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) then
+          N.SET_TASK_MOVE_NETWORK_SIGNAL_FLOAT(ped, "Pitch", pitch / 100.0)
+          N.SET_TASK_MOVE_NETWORK_SIGNAL_FLOAT(ped, "Heading", (head / 100.0) * -1.0 + 1.0)
+          N.SET_TASK_MOVE_NETWORK_SIGNAL_BOOL(ped, "isBlocked", blok == 1)
+          N.SET_TASK_MOVE_NETWORK_SIGNAL_BOOL(ped, "isFirstPerson", false)
+        end
+      elseif tTunjuk then
+        tTunjuk = false
+        N.REQUEST_TASK_MOVE_NETWORK_STATE_TRANSITION(ped, "Stop")
+        N.CLEAR_PED_SECONDARY_TASK(ped)
+        N.SET_PED_CONFIG_FLAG(ped, 36, false)
+        N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, true, true, true, true)
+      end
     end
     Wait(0)
   end
