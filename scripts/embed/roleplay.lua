@@ -45,6 +45,7 @@ local curMale, curSkin                        -- karakter saat ini (dipakai untu
 local jobAwal, jobNow                         -- {job=,uang=}: dari database PC / nilai terakhir (diatur job.lua)
 local statusAwal, statusNow                   -- {lapar=,haus=}: dari database PC / nilai terakhir
 local invAwal, invNow                         -- inventory {kode=jumlah}: dari database PC / nilai terakhir (diatur inventory.lua)
+local bankAwal, bankNow                       -- saldo bank (angka): dari database PC / nilai terakhir (diatur bank.lua)
 local idPemain
 ROLEPLAY = { admin = false }                     -- jembatan ke jisung_admin.lua
 function ROLEPLAY.aktif() return aktif end
@@ -551,6 +552,7 @@ end
 --   1) skrip bawaan ATM dihentikan terus-menerus (nama di SCRIPT_ATM_TOKO; tambahkan di sini kalau di game masih ada yang jalan)
 --   2) tombol aksi (38, 51, 52) dimatikan saat berdiri dekat ATM (prop ATM) atau dekat minimarket bawaan
 --   3) ikon minimarket bawaan disembunyikan (lihat TOKO di atas)
+-- Pengganti ATM: bank.lua (ATM dan loket bank dari resource new_banking). Pengganti belanja: Warung Umum di job.lua.
 -- Toko pakaian, pangkas rambut, tato, senjata, dan bengkel TIDAK ikut dimatikan.
 local SCRIPT_ATM_TOKO = { "atm_trigger" }
 local SCRIPT_DIAGNOSA = { "atm_trigger", "shop_controller", "clothes_shop_sp", "clothes_shop_mp", "gunclub_shop", "carmod_shop" }
@@ -711,6 +713,7 @@ local function encodeSkin(male, v)
   if namaPemain and namaPemain ~= "" then out[#out+1] = "name=" .. namaPemain end   -- dibaca decodeSkin: diabaikan, aman
   if statusNow then out[#out+1] = "lapar=" .. statusNow.lapar; out[#out+1] = "haus=" .. statusNow.haus end
   if jobNow then out[#out+1] = "job=" .. jobNow.job; out[#out+1] = "uang=" .. jobNow.uang end
+  if bankNow then out[#out+1] = "bank=" .. bankNow end
   if invNow then                                                   -- inventory: satu baris "inv_<kode>=<jumlah>" per item
     local kode = {}
     for k, n in pairs(invNow) do if n > 0 and k:match("^[a-z0-9]+$") then kode[#kode+1] = k end end
@@ -842,7 +845,19 @@ local function bacaJob(d)
   if j and u then return { job = math.min(j, 99), uang = math.min(u, 999999999) } end
 end
 
+local function bacaBank(d)
+  local b = d and tonumber(d:match("\nbank=(%d+)"))
+  if b then return math.min(b, 999999999) end
+end
+
 function ROLEPLAY.jobAwal() return jobAwal end
+function ROLEPLAY.bankAwal() return bankAwal end
+-- dipanggil bank.lua tiap saldo bank berubah: ikut tersimpan di database PC bersama data karakter
+function ROLEPLAY.simpanBank(saldo)
+  bankNow = math.max(0, math.floor(saldo))
+  if not (aktif and curSkin and idPemain) then return end
+  native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. encodeSkin(curMale, curSkin))
+end
 function ROLEPLAY.invAwal() return invAwal end
 -- simpan inventory ke database PC (satu paket "W" bersama data karakter); dipanggil inventory.lua tiap isi berubah
 function ROLEPLAY.simpanInv(stok)
@@ -882,12 +897,14 @@ local function loadSkin(id)
     statusAwal = bacaStatus(data)
     jobAwal = bacaJob(data)
     invAwal = bacaInv(data)
+    bankAwal = bacaBank(data)
+    bankNow = bankAwal                   -- supaya simpan karakter sebelum bank.lua jalan tidak menghapus saldo
     invNow = invAwal                     -- supaya simpan karakter sebelum inventory.lua jalan tidak menghapus isinya
     jobNow = jobAwal                     -- supaya simpan karakter sebelum job.lua jalan tidak menghapus job dan uang
     return true, decodeSkin(data)
   end
   -- tidak ada di players.json = pemain baru. Cadangan di PS4 sengaja diabaikan.
-  namaPemain, statusAwal, jobAwal, jobNow, invAwal, invNow = nil, nil, nil, nil, nil, nil
+  namaPemain, statusAwal, jobAwal, jobNow, invAwal, invNow, bankAwal, bankNow = nil, nil, nil, nil, nil, nil, nil, nil
   return true
 end
 
