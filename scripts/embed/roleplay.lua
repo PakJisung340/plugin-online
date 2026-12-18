@@ -14,6 +14,9 @@ local CEK_MOD_MS = 5000   -- periksa ulang selama roleplay (PRX yang dimuat bela
 local TANPA_PAUSE = true  -- true = pause/map tidak membekukan dunia (seperti GTA Online). Matikan kalau game error
 local PING_MS   = 1000    -- cek server tiap 1 detik saat roleplay
 local MATI_MS   = 5000    -- server dianggap mati setelah diam selama ini
+local AFK_MS     = 60000  -- diam (tidak bergerak dan tidak menekan tombol) selama ini = di-kick dari server
+local AFK_PERINGATAN_MS = 45000   -- peringatan muncul saat sudah diam selama ini
+local AFK_KECUALI_ADMIN = true    -- true = admin (server.cfg) tidak di-kick karena AFK
 
 local MAGIC = "MABAR1"
 local FMT   = "<c7 i4 ffff fff i4 fff"   -- tag, model, x y z h, vx vy vz, model_mobil, rx ry rz
@@ -32,6 +35,7 @@ local aktif = false                           -- true selama berada di roleplay
 local lastServer = 0                          -- terakhir kali ada balasan dari server
 
 local dikick = false
+local afk = false                             -- true = di-kick otomatis karena diam terlalu lama
 local modMasuk                                -- diisi kalau PRX terlarang muncul di tengah sesi
 local namaPemain                              -- nama karakter (diisi sekali saat pertama masuk Roleplay)
 local curMale, curSkin                        -- karakter saat ini (dipakai untuk menyimpan status ke PC)
@@ -903,8 +907,10 @@ end
 ---------------------------------------------------------------- server mati
 local function keStoryMode()
   local alasan = modMasuk and ("PRX terlarang: " .. modMasuk)
+                 or afk and "kamu di-kick dari server\n(diam / AFK lebih dari 1 menit)"
                  or dikick and "kamu di-kick admin" or "server mati"
-  log("roleplay: " .. alasan .. ", kembali ke story mode")
+  log("roleplay: " .. alasan:gsub("\n", " ") .. ", kembali ke story mode")
+  if afk and idPemain then native.udp_send(MAGIC .. "F" .. idPemain) end   -- relay mencatat dan melepas slot
   aktif = false                              -- hentikan semua aturan roleplay
   native.micaktif(false)
   N.SET_USER_RADIO_CONTROL_ENABLED(true)
@@ -935,6 +941,21 @@ local function alamatServer()
   port = tonumber(port) or PORT
   if port < 1 or port > 65535 then port = PORT end
   return ip, math.tointeger(port)
+end
+
+---------------------------------------------------------------- AFK
+-- tombol yang dianggap tanda pemain masih ada (stik, tombol aksi, D-pad, menu)
+local KONTROL_AFK = { 21, 22, 23, 24, 25, 44, 45, 47, 51, 52, 55, 71, 72, 73, 74, 75, 76, 77, 80, 140, 141, 142, 143,
+  172, 173, 174, 175, 176, 177, 201, 202, 203, 204, 205, 206, 207, 208 }
+local function adaInput()
+  for _, c in ipairs({ 1, 2, 30, 31 }) do                       -- stik analog
+    local v = N.GET_DISABLED_CONTROL_NORMAL(0, c)
+    if type(v) == "number" and math.abs(v) > 0.2 then return true end
+  end
+  for _, c in ipairs(KONTROL_AFK) do
+    if benar(N.IS_DISABLED_CONTROL_PRESSED(0, c)) then return true end
+  end
+  return false
 end
 
 ---------------------------------------------------------------- layar loading saat menghubungi server
@@ -1027,6 +1048,7 @@ CreateThread(function()
   end
 
   local lastSend, lastPing, lastCek = 0, 0, 0
+  local afkRef, afkSejak, afkCek, afkPeringatan = nil, GetGameTimer(), 0, false
   local lastFrame = GetGameTimer()
   lastServer = lastFrame
   while true do
@@ -1037,6 +1059,31 @@ CreateThread(function()
     lastFrame = now
     receive(now, resumed and 2000 or 32)      -- habis pause: kuras paket menumpuk supaya posisi teman langsung terbaru
     if dikick or now - lastServer > MATI_MS then break end
+    if resumed then afkSejak = now; afkPeringatan = false end   -- game sempat berhenti: bukan AFK
+    if now - afkCek >= 200 then
+      afkCek = now
+      if AFK_KECUALI_ADMIN and ROLEPLAY.admin then
+        afkSejak = now
+      else
+        local me = N.PLAYER_PED_ID()
+        local x, y, z = N.GET_ENTITY_COORDS(me, true)
+        local gerak = false
+        if not afkRef then afkRef = { x = x, y = y, z = z }
+        else
+          local dx, dy, dz = x - afkRef.x, y - afkRef.y, z - afkRef.z
+          if dx*dx + dy*dy + dz*dz > 2.25 then afkRef = { x = x, y = y, z = z }; gerak = true end   -- pindah > 1,5 m
+        end
+        if gerak or benar(N.IS_ENTITY_DEAD(me)) or adaInput() then   -- mati menunggu medis juga tidak dianggap AFK
+          afkSejak = now; afkPeringatan = false
+        elseif now - afkSejak >= AFK_MS then
+          afk = true
+          break
+        elseif now - afkSejak >= AFK_PERINGATAN_MS and not afkPeringatan then
+          afkPeringatan = true
+          native.notify("roleplay: kamu terlihat AFK\ngerak atau tekan tombol, atau di-kick dalam " .. math.floor((AFK_MS - AFK_PERINGATAN_MS) / 1000) .. " detik")
+        end
+      end
+    end
     if BLOKIR_MOD and now - lastCek >= CEK_MOD_MS then
       lastCek = now
       modMasuk = modulTerlarang()
