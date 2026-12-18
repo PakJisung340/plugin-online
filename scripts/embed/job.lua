@@ -540,6 +540,10 @@ function JOB.pesan(isi)
     obati(t[2] == "2" and 2 or 1)
   elseif cmd == "inv" then                              -- teman memberi item (inventory.lua)
     if INVENTORY then INVENTORY.terima(t[2], t[3]) end
+  elseif cmd == "bank_tf" then                          -- teman mentransfer uang bank (bank.lua)
+    if BANK then BANK.terima(t[2]) end
+  elseif cmd == "bank_ok" then
+    if BANK then BANK.balasan(t[2]) end
   elseif cmd == "inv_ok" or cmd == "inv_penuh" then
     if INVENTORY then INVENTORY.balasan(cmd, t[2], t[3]) end
   elseif cmd == "heal_ok" then
