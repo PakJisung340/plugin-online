@@ -11,6 +11,7 @@ local SENJATA = { "appistol", "assaultrifle", "bullpupshotgun", "carbinerifle", 
   "molotov", "pistol", "pistol50", "pumpshotgun", "smg", "sniperrifle", "specialcarbine", "stungun" }
 local MOBIL = { "adder", "zentorno", "t20", "sultan", "bati", "sanchez", "police", "buzzard" }
 local SKIN = { "mp_m_freemode_01", "mp_f_freemode_01", "a_m_y_hipster_01", "s_m_y_cop_01", "u_m_y_zombie_01", "a_c_husky" }
+local UANG = { 500, 1000, 5000, 10000, 50000, 100000, 1000000 }
 local OBJEK = { "prop_barrier_work05", "prop_roadcone02a", "prop_mp_ramp_02", "prop_bench_01a", "prop_beach_fire" }
 
 local on = {}          -- tombol nyala/mati
@@ -75,6 +76,10 @@ ROLEPLAY.perintah = function(isi)
   elseif cmd == "time" and tonumber(a) then aturJam(math.tointeger(tonumber(a)))
   elseif cmd == "blackout" then N.SET_ARTIFICIAL_LIGHTS_STATE(a == "1")
   elseif cmd == "freezetime" then N.PAUSE_CLOCK(a == "1")
+  elseif (cmd == "addmoney" or cmd == "setmoney") and tonumber(a) and JOB then
+    local n = math.max(0, math.min(math.floor(tonumber(a)), 100000000))
+    if cmd == "addmoney" and JOB.tambahUang then JOB.tambahUang(n); native.notify("admin menambah uangmu\n+$" .. n)
+    elseif cmd == "setmoney" and JOB.setUang then JOB.setUang(n); native.notify("admin mengatur uangmu\n$" .. n) end
   elseif cmd == "setjob" and tonumber(a) then
     if JOB and JOB.setJob then JOB.setJob(a, true) end        -- job whitelist ditetapkan admin
   end
@@ -160,6 +165,12 @@ local UTILITY = {
   { "Menu kendaraan", KENDARAAN },
   { "Atur job sendiri", menuAturJob(function(i)
       if JOB and JOB.setJob and JOB.setJob(i, false) then pesan = "Job diatur" else pesan = "job.lua belum aktif" end
+    end) },
+  { "Tambah uang sendiri", daftar(UANG, function(n)
+      if JOB and JOB.tambahUang then JOB.tambahUang(n); pesan = "Uang +" .. n else pesan = "job.lua belum aktif" end
+    end) },
+  { "Set uang sendiri", daftar({ 0, 1000, 10000, 100000, 1000000 }, function(n)
+      if JOB and JOB.setUang then JOB.setUang(n); pesan = "Uang diatur " .. n else pesan = "job.lua belum aktif" end
     end) },
   { "Ganti skin", daftar(SKIN, function(nama)
       local model = muat(nama)
@@ -258,6 +269,8 @@ local function menuPemain(id)
     aksi("Slay", function() keTarget(id, "kill") end),
     aksi("Slap", function() keTarget(id, "slap") end),
     { "Beri senjata", daftar(SENJATA, function(s) keTarget(id, "weapon " .. s) end) },
+    { "Tambah uang", daftar(UANG, function(n) keTarget(id, "addmoney " .. n) end) },
+    { "Set uang", daftar({ 0, 1000, 10000, 100000, 1000000 }, function(n) keTarget(id, "setmoney " .. n) end) },
     { "Atur job (whitelist)", menuAturJob(function(i) keTarget(id, "setjob " .. i) end) },
     aksi("Kick", function()
       if cariPemain(id) then ROLEPLAY.kick(id); pesan = "Terkirim" else pesan = "Pemain sudah keluar" end
