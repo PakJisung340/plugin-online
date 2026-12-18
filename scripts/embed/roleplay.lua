@@ -27,6 +27,8 @@ local idbuf = native.alloc(4)
 
 local remote                                  -- data terakhir dari teman
 local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
+local skinTemanRaw, skinTerapan, terapkanSkinTeman   -- tampilan (baju, wajah) teman: data terakhir, yang sudah dipasang, fungsi pemasang
+local SKIN_MS = 3000                          -- kirim tampilan karakterku ke teman tiap 3 detik
 local lastRecv, lastTask = 0, 0
 local frozen = false                          -- true selama teman ditahan di tempat (dia pause)
 local friendBlip
@@ -72,7 +74,7 @@ local function delete(fn, e)
   fn(idbuf)
 end
 
-local function dropPed() delete(N.DELETE_PED, ped);     ped, pedModel = nil, nil end
+local function dropPed() delete(N.DELETE_PED, ped);     ped, pedModel, skinTerapan = nil, nil, nil end
 local function dropVeh() delete(N.DELETE_VEHICLE, veh); veh, vehModel = nil, nil end
 
 local function loaded(model)
@@ -147,12 +149,13 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
     if jenis == MAGIC .. "A" then ROLEPLAY.admin = d:sub(8, 8) == "1" end      -- dari server.cfg
     if jenis == MAGIC .. "Q" then dikick = true end
+    if jenis == MAGIC .. "V" then skinTemanRaw = d:sub(8) end      -- tampilan karakter teman
     if jenis == MAGIC .. "P" then
       local baru = {}
       for baris in d:sub(8):gmatch("[^\n]+") do
@@ -196,7 +199,7 @@ local function updateRemote(now)
   local r = remote
   if not r then return end
   if now - lastRecv > LOST_MS then
-    remote = nil; dropPed(); dropVeh(); frozen = false
+    remote = nil; skinTemanRaw = nil; dropPed(); dropVeh(); frozen = false
     native.notify("roleplay: teman keluar")
     return
   end
@@ -235,6 +238,13 @@ local function updateRemote(now)
     dressFreemode(ped, r.model)
     friendBlip = N.ADD_BLIP_FOR_ENTITY(ped)
     N.SET_MODEL_AS_NO_LONGER_NEEDED(r.model)
+  end
+
+  -- pasang baju/wajah teman sesuai data dari dia (ulang kalau datanya berubah atau ped dibuat ulang)
+  if exists(ped) and skinTemanRaw and skinTerapan ~= skinTemanRaw and terapkanSkinTeman then
+    local ok = pcall(terapkanSkinTeman, ped, pedModel, skinTemanRaw)
+    skinTerapan = skinTemanRaw                 -- sukses atau data rusak: jangan diulang tiap frame
+    if not ok then log("roleplay: tampilan teman gagal dipasang") end
   end
 
   if veh and (not exists(veh) or vehModel ~= r.veh) then dropVeh() end
@@ -556,8 +566,8 @@ local function defaults()
   return v
 end
 
-local function applySkin(v)
-  local p = N.PLAYER_PED_ID()
+local function applySkin(v, ped)
+  local p = ped or N.PLAYER_PED_ID()
   N.SET_PED_HEAD_BLEND_DATA(p, v.face, v.face2, 0, v.skin, v.skin, 0, v.mix/100.0, v.mix/100.0, 0.0, false)
   local function comp(c, d, t) N.SET_PED_COMPONENT_VARIATION(p, c, d, t or 0, 2) end
   comp(2, v.hair_1, v.hair_2); comp(8, v.tshirt_1, v.tshirt_2); comp(11, v.torso_1, v.torso_2)
@@ -590,6 +600,38 @@ local function decodeSkin(d)
   if not male then return nil end
   for k, n in d:gmatch("([%w_]+)=(%-?%d+)") do if v[k] then v[k] = math.tointeger(tonumber(n)) end end
   return male == "1", v
+end
+
+-- bentuk ringkas untuk dikirim ke teman: "male,nilai1,nilai2,..." sesuai urutan ITEMS
+local function ringkasSkin(male, v)
+  local out = { male and 1 or 0 }
+  for _, it in ipairs(ITEMS) do out[#out + 1] = v[it[1]] end
+  return table.concat(out, ",")
+end
+
+local function bacaRingkas(str)
+  local vals = {}
+  for x in str:gmatch("[^,]+") do
+    local n = math.tointeger(tonumber(x))
+    if not n then return nil end
+    vals[#vals + 1] = n
+  end
+  if #vals ~= #ITEMS + 1 then return nil end
+  local v = defaults()
+  for i, it in ipairs(ITEMS) do v[it[1]] = vals[i + 1] end
+  return vals[1] == 1, v
+end
+
+terapkanSkinTeman = function(p, model, raw)
+  local male, v = bacaRingkas(raw)
+  if not v then return end
+  local m = signed(model & 0xFFFFFFFF)
+  if (male and m ~= signed(MODEL_PRIA)) or (not male and m ~= signed(MODEL_WANITA)) then return end   -- bukan karakter freemode
+  applySkin(v, p)
+end
+
+local function kirimSkin()
+  if aktif and idPemain and curSkin then native.udp_send(MAGIC .. "V" .. idPemain .. " " .. ringkasSkin(curMale, curSkin)) end
 end
 
 ---------------------------------------------------------------- database pemain di PC
@@ -915,7 +957,7 @@ local function keStoryMode()
   native.micaktif(false)
   N.SET_USER_RADIO_CONTROL_ENABLED(true)
   akhiriTanpaPause()
-  remote = nil; dropPed(); dropVeh()
+  remote = nil; skinTemanRaw = nil; dropPed(); dropVeh()
   native.udp_close()
   native.notify("roleplay: " .. alasan .. "\nkembali ke story mode")
   N.DO_SCREEN_FADE_OUT(1000)
@@ -1047,7 +1089,7 @@ CreateThread(function()
     CreateThread(function() emptyOnce(); while aktif do emptyFrame(); Wait(0) end end)
   end
 
-  local lastSend, lastPing, lastCek = 0, 0, 0
+  local lastSend, lastPing, lastCek, lastSkin = 0, 0, 0, 0
   local afkRef, afkSejak, afkCek, afkPeringatan = nil, GetGameTimer(), 0, false
   local lastFrame = GetGameTimer()
   lastServer = lastFrame
@@ -1091,6 +1133,7 @@ CreateThread(function()
     end
     if now - lastPing >= PING_MS then lastPing = now; pingKirim = now; native.udp_send(MAGIC .. "L" .. id) end
     if now - lastSend >= SEND_MS then lastSend = now; sendState() end
+    if now - lastSkin >= SKIN_MS then lastSkin = now; kirimSkin() end
     updateRemote(now)
     Wait(0)
   end
