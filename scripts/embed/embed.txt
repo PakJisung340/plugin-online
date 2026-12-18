@@ -6,4 +6,5 @@ scoreboard.lua
 status.lua
 kematian.lua
 job.lua
+resource.lua
 jisung_admin.lua
