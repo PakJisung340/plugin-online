@@ -27,6 +27,7 @@ local idbuf = native.alloc(4)
 
 local remote                                  -- data terakhir dari teman
 local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
+local gerakTemanRaw                           -- status gerak teman dari relay (dibaca gerak.lua)
 local skinTemanRaw, skinTerapan, terapkanSkinTeman   -- tampilan (baju, wajah) teman: data terakhir, yang sudah dipasang, fungsi pemasang
 local SKIN_MS = 3000                          -- kirim tampilan karakterku ke teman tiap 3 detik
 local lastRecv, lastTask, lastSeatTask = 0, 0, 0
@@ -54,6 +55,7 @@ function ROLEPLAY.ping() return pingMs end
 function ROLEPLAY.mulai() return mulaiMain end
 function ROLEPLAY.temanJeda() return remote ~= nil and lastRecv ~= nil and (GetGameTimer() - lastRecv) > FREEZE_MS end
 function ROLEPLAY.teman() return remote end
+function ROLEPLAY.gerakTeman() return gerakTemanRaw end
 -- kirim perintah admin ke satu pemain (target = ID) atau ke semua pemain lain (kirim / target "*")
 function ROLEPLAY.kirimKe(target, cmd) if aktif then native.udp_send(MAGIC .. "C" .. idPemain .. " " .. target .. " " .. cmd) end end
 function ROLEPLAY.kirim(cmd) ROLEPLAY.kirimKe("*", cmd) end
@@ -66,6 +68,7 @@ function ROLEPLAY.versiDaftar() return versiDaftar end
 function ROLEPLAY.mintaDaftar() if aktif and idPemain then native.udp_send(MAGIC .. "P" .. idPemain) end end
 
 local function exists(e) return e ~= nil and e ~= 0 and N.DOES_ENTITY_EXIST(e) end
+function ROLEPLAY.pedTeman() if ped and exists(ped) then return ped end end   -- ped teman di game ini (untuk gerak.lua)
 
 local function delete(fn, e)
   if not exists(e) then return end
@@ -80,7 +83,7 @@ local function dropVeh() delete(N.DELETE_VEHICLE, veh); veh, vehModel = nil, nil
 -- teman keluar / di-kick / putus: model karakternya (dan mobilnya) langsung dihapus
 local function temanKeluar()
   if not (remote or ped or veh) then return end
-  remote = nil; skinTemanRaw = nil
+  remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil
   dropPed(); dropVeh(); frozen = false
   native.notify("roleplay: teman keluar")
   log("roleplay: teman keluar (diberi tahu server)")
@@ -173,7 +176,7 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "R" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
@@ -181,6 +184,7 @@ local function receive(now, maxPkt)
     if jenis == MAGIC .. "Q" then dikick = true end
     if jenis == MAGIC .. "Y" then temanKeluar() end                -- server: pemain lain sudah keluar
     if jenis == MAGIC .. "V" then skinTemanRaw = d:sub(8) end      -- tampilan karakter teman
+    if jenis == MAGIC .. "G" then gerakTemanRaw = d:sub(8) end     -- status gerak teman (pincang / angkat tangan / menunjuk)
     if jenis == MAGIC .. "P" then
       local baru = {}
       for baris in d:sub(8):gmatch("[^\n]+") do
@@ -225,7 +229,7 @@ local function updateRemote(now)
   local r = remote
   if not r then return end
   if now - lastRecv > LOST_MS then
-    remote = nil; skinTemanRaw = nil; dropPed(); dropVeh(); frozen = false
+    remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil; dropPed(); dropVeh(); frozen = false
     native.notify("roleplay: teman keluar")
     return
   end
@@ -776,6 +780,7 @@ end
 
 -- pesan job ke teman (medis, borgol, bayar, dst). Relay meneruskannya apa adanya.
 function ROLEPLAY.kirimResource(nomor) if aktif then native.udp_send(MAGIC .. "R" .. nomor) end end
+function ROLEPLAY.kirimGerak(payload) if aktif and idPemain then native.udp_send(MAGIC .. "G" .. idPemain .. " " .. payload) end end
 function ROLEPLAY.kirimJob(msg) if aktif and idPemain then native.udp_send(MAGIC .. "J" .. idPemain .. " " .. msg) end end
 
 -- simpan lapar/haus ke database PC (satu paket "W" bersama data karakter), tanpa menunggu balasan
@@ -1014,7 +1019,7 @@ local function keStoryMode()
   native.micaktif(false)
   N.SET_USER_RADIO_CONTROL_ENABLED(true)
   akhiriTanpaPause()
-  remote = nil; skinTemanRaw = nil; dropPed(); dropVeh()
+  remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil; dropPed(); dropVeh()
   native.udp_close()
   native.notify("roleplay: " .. alasan .. "\nkembali ke story mode")
   N.DO_SCREEN_FADE_OUT(1000)
