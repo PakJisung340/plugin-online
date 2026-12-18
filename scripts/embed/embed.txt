@@ -9,5 +9,6 @@ tenang.lua
 gerak.lua
 kematian.lua
 job.lua
+bank.lua
 resource.lua
 jisung_admin.lua
