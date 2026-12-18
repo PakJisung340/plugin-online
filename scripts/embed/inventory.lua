@@ -141,6 +141,10 @@ local function gambar(daftar)
     local uang = tostring(math.floor(JOB.uang())):reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")
     teks("UANG  $" .. uang, L + 0.32, T + 0.028, 0.5, 120, 220, 120)
   end
+  if BANK and BANK.saldo then                     -- saldo bank (bank.lua) tampil di bawah uang tunai
+    local sb = tostring(math.floor(BANK.saldo())):reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")
+    teks("BANK  $" .. sb, L + 0.32, T + 0.060, 0.4, 130, 170, 255)
+  end
 
   -- bar berat (ikon timbangan diganti teks)
   local berat = INVENTORY.berat()
@@ -263,6 +267,7 @@ local function bisaBuka()
   if sekarat() or sibuk then return false end
   if JOB and JOB.menuTerbuka and JOB.menuTerbuka() then return false end
   if JISUNG_ADMIN and JISUNG_ADMIN.terbuka and JISUNG_ADMIN.terbuka() then return false end
+  if BANK and BANK.terbuka and BANK.terbuka() then return false end
   return true
 end
 
