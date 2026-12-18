@@ -471,8 +471,9 @@ local function spawnRoleplay(model, pos, tunda)
 end
 
 ---------------------------------------------------------------- bersihkan isi story mode
--- ikon toko yang tetap tampil: minimarket, pakaian, pangkas rambut, tato, senjata, bengkel, topeng
-local TOKO = { [52]=true, [71]=true, [72]=true, [73]=true, [75]=true, [110]=true, [362]=true }
+-- ikon toko yang tetap tampil: pakaian, pangkas rambut, tato, senjata, bengkel, topeng
+-- (ikon minimarket bawaan GTA, sprite 52, dihapus: yang tampil hanya Warung Umum buatan job.lua, yang masuk BLIP_AMAN)
+local TOKO = { [71]=true, [72]=true, [73]=true, [75]=true, [110]=true, [362]=true }
 local BIARKAN = { [4]=true, [6]=true, [8]=true }      -- utara, pemain, waypoint
 local SCRIPT_STORY = { "mission_triggerer_a", "mission_triggerer_b", "mission_triggerer_c",
   "mission_triggerer_d", "savegame_bed", "autosave_controller" }
@@ -545,7 +546,65 @@ local function penjagaTrackpad()
   end
 end
 
+---------------------------------------------------------------- ATM dan beli di warung bawaan GTA: dimatikan
+-- Uang dan belanja hanya lewat sistem job.lua (Warung Umum, Pedagang). Tiga lapis supaya tetap mati walau satu lapis meleset:
+--   1) skrip bawaan ATM dihentikan terus-menerus (nama di SCRIPT_ATM_TOKO; tambahkan di sini kalau di game masih ada yang jalan)
+--   2) tombol aksi (38, 51, 52) dimatikan saat berdiri dekat ATM (prop ATM) atau dekat minimarket bawaan
+--   3) ikon minimarket bawaan disembunyikan (lihat TOKO di atas)
+-- Toko pakaian, pangkas rambut, tato, senjata, dan bengkel TIDAK ikut dimatikan.
+local SCRIPT_ATM_TOKO = { "atm_trigger" }
+local SCRIPT_DIAGNOSA = { "atm_trigger", "shop_controller", "clothes_shop_sp", "clothes_shop_mp", "gunclub_shop", "carmod_shop" }
+local MODEL_ATM = { "prop_atm_01", "prop_atm_02", "prop_atm_03", "prop_fleeca_atm" }
+local KONTROL_ATM_TOKO = { 38, 51, 52 }
+local RADIUS_ATM, RADIUS_TOKO = 2.2, 10.0
+local TOKO_BAWAAN = {   -- minimarket 24/7, LTD, dan Rob's Liquor: { x, y, z }
+  { 25.7, -1347.3, 29.5 }, { -47.0, -1757.5, 29.4 }, { -707.4, -914.3, 19.2 }, { 373.9, 326.9, 103.6 },
+  { -1820.5, 792.5, 138.1 }, { -3038.9, 585.9, 7.9 }, { -3241.9, 1001.5, 12.8 }, { 547.4, 2671.7, 42.2 },
+  { 1961.5, 3740.7, 32.3 }, { 2678.9, 3280.7, 55.2 }, { 1729.2, 6414.1, 35.0 }, { 1163.4, -323.8, 69.2 },
+  { -1222.9, -907.2, 12.3 }, { -1487.5, -379.1, 40.2 }, { -2967.0, 391.5, 15.0 }, { 1135.8, -982.3, 46.4 },
+}
+
+local function matikanAtmToko()
+  CreateThread(function()                  -- diagnosa sekali: skrip bawaan mana yang sedang jalan (lihat log)
+    local ada = {}
+    for _, name in ipairs(SCRIPT_DIAGNOSA) do
+      local n = N.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH(native.joaat(name))
+      if type(n) == "number" and n > 0 then ada[#ada + 1] = name .. "x" .. n end
+    end
+    log("roleplay: skrip bawaan yang jalan: " .. (#ada > 0 and table.concat(ada, ", ") or "(tidak ada dari daftar)"))
+  end)
+  CreateThread(function()
+    local hashAtm = {}
+    for i, nama in ipairs(MODEL_ATM) do hashAtm[i] = native.joaat(nama) end
+    local dekat, cek = false, 0
+    while aktif do
+      local now = GetGameTimer()
+      if now - cek >= 250 then
+        cek = now
+        for _, name in ipairs(SCRIPT_ATM_TOKO) do N.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME(name) end
+        local x, y, z = N.GET_ENTITY_COORDS(N.PLAYER_PED_ID(), true)
+        dekat = false
+        for _, h in ipairs(hashAtm) do
+          local o = N.GET_CLOSEST_OBJECT_OF_TYPE(x, y, z, RADIUS_ATM, h, false, false, false)
+          if o and o ~= 0 then dekat = true; break end
+        end
+        if not dekat then
+          for _, t in ipairs(TOKO_BAWAAN) do
+            local dx, dy = x - t[1], y - t[2]
+            if dx * dx + dy * dy < RADIUS_TOKO * RADIUS_TOKO then dekat = true; break end
+          end
+        end
+      end
+      if dekat then
+        for _, c in ipairs(KONTROL_ATM_TOKO) do N.DISABLE_CONTROL_ACTION(0, c, true) end
+      end
+      Wait(0)
+    end
+  end)
+end
+
 local function disableStory()
+  matikanAtmToko()
   CreateThread(function() while aktif do unlockShops(); Wait(500) end end)
   CreateThread(function()                  -- misi, tidur/save di rumah, autosave
     while aktif do
