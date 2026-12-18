@@ -44,6 +44,7 @@ local namaPemain                              -- nama karakter (diisi sekali saa
 local curMale, curSkin                        -- karakter saat ini (dipakai untuk menyimpan status ke PC)
 local jobAwal, jobNow                         -- {job=,uang=}: dari database PC / nilai terakhir (diatur job.lua)
 local statusAwal, statusNow                   -- {lapar=,haus=}: dari database PC / nilai terakhir
+local invAwal, invNow                         -- inventory {kode=jumlah}: dari database PC / nilai terakhir (diatur inventory.lua)
 local idPemain
 ROLEPLAY = { admin = false }                     -- jembatan ke jisung_admin.lua
 function ROLEPLAY.aktif() return aktif end
@@ -651,6 +652,12 @@ local function encodeSkin(male, v)
   if namaPemain and namaPemain ~= "" then out[#out+1] = "name=" .. namaPemain end   -- dibaca decodeSkin: diabaikan, aman
   if statusNow then out[#out+1] = "lapar=" .. statusNow.lapar; out[#out+1] = "haus=" .. statusNow.haus end
   if jobNow then out[#out+1] = "job=" .. jobNow.job; out[#out+1] = "uang=" .. jobNow.uang end
+  if invNow then                                                   -- inventory: satu baris "inv_<kode>=<jumlah>" per item
+    local kode = {}
+    for k, n in pairs(invNow) do if n > 0 and k:match("^[a-z0-9]+$") then kode[#kode+1] = k end end
+    table.sort(kode)
+    for _, k in ipairs(kode) do out[#out+1] = "inv_" .. k .. "=" .. math.min(invNow[k], 9999) end
+  end
   return table.concat(out, "\n")
 end
 
@@ -763,6 +770,13 @@ local function bacaStatus(d)
   if l and h then return { lapar = math.min(l, 100), haus = math.min(h, 100) } end
 end
 
+local function bacaInv(d)
+  if not d then return nil end
+  local t = {}
+  for k, n in d:gmatch("\ninv_([a-z0-9]+)=(%d+)") do t[k] = math.min(tonumber(n), 9999) end
+  return t
+end
+
 local function bacaJob(d)
   local j = d and tonumber(d:match("\njob=(%d+)"))
   local u = d and tonumber(d:match("\nuang=(%d+)"))
@@ -770,6 +784,14 @@ local function bacaJob(d)
 end
 
 function ROLEPLAY.jobAwal() return jobAwal end
+function ROLEPLAY.invAwal() return invAwal end
+-- simpan inventory ke database PC (satu paket "W" bersama data karakter); dipanggil inventory.lua tiap isi berubah
+function ROLEPLAY.simpanInv(stok)
+  invNow = {}
+  for k, n in pairs(stok or {}) do invNow[k] = n end
+  if not (aktif and curSkin and idPemain) then return end
+  native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. encodeSkin(curMale, curSkin))
+end
 
 -- dipanggil job.lua tiap job / uang berubah: ikut tersimpan di database PC bersama data karakter
 function ROLEPLAY.simpanJob(job, uang)
@@ -800,11 +822,13 @@ local function loadSkin(id)
     namaPemain = bacaNama(data)
     statusAwal = bacaStatus(data)
     jobAwal = bacaJob(data)
+    invAwal = bacaInv(data)
+    invNow = invAwal                     -- supaya simpan karakter sebelum inventory.lua jalan tidak menghapus isinya
     jobNow = jobAwal                     -- supaya simpan karakter sebelum job.lua jalan tidak menghapus job dan uang
     return true, decodeSkin(data)
   end
   -- tidak ada di players.json = pemain baru. Cadangan di PS4 sengaja diabaikan.
-  namaPemain, statusAwal, jobAwal, jobNow = nil, nil, nil, nil
+  namaPemain, statusAwal, jobAwal, jobNow, invAwal, invNow = nil, nil, nil, nil, nil, nil
   return true
 end
 
