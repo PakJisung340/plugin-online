@@ -77,13 +77,26 @@ local menunjuk = false
 local sPitch, sHead, sBlok = 50, 50, 0          -- arah jari terakhir (0..100) untuk dikirim ke teman
 local ptrHit, ptrAkhir, ptrNormal, ptrEntitas = native.alloc(4), native.alloc(32), native.alloc(32), native.alloc(4)
 
+local tunjukMulai = 0
+
 local function tunjukOn()
   local ped = me()
-  if not muatAnim(DICT_TUNJUK) then return end
+  if not muatAnim(DICT_TUNJUK) then native.notify("tunjuk gagal\nanimasi tidak termuat"); return end
   N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, false, true, true, true)
   N.SET_PED_CONFIG_FLAG(ped, 36, true)
   N.TASK_MOVE_NETWORK_BY_NAME(ped, "task_mp_pointing", 0.5, false, DICT_TUNJUK, 24)
+  -- jaringan gerak baru aktif beberapa frame setelah dimulai: tunggu dulu, jangan langsung dianggap gagal
+  local t = GetGameTimer()
+  while not ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) and GetGameTimer() - t < 1500 do Wait(10) end
+  local aktifNet = ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped))
   N.REMOVE_ANIM_DICT(DICT_TUNJUK)
+  if not aktifNet then
+    N.SET_PED_CONFIG_FLAG(ped, 36, false)
+    N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, true, true, true, true)
+    native.notify("tunjuk gagal\njaringan gerak tidak aktif")
+    return
+  end
+  tunjukMulai = GetGameTimer()
   menunjuk = true
 end
 
@@ -185,7 +198,7 @@ CreateThread(function()                       -- angkat tangan dan menunjuk: tia
       end
 
       if menunjuk then
-        if not dikaki(ped) or not ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) then tunjukOff()
+        if not dikaki(ped) or (GetGameTimer() - tunjukMulai > 500 and not ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped))) then tunjukOff()
         else perbaruiTunjuk(ped) end
       end
     elseif angkat or menunjuk then
