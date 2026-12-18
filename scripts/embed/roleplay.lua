@@ -29,7 +29,7 @@ local remote                                  -- data terakhir dari teman
 local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
 local skinTemanRaw, skinTerapan, terapkanSkinTeman   -- tampilan (baju, wajah) teman: data terakhir, yang sudah dipasang, fungsi pemasang
 local SKIN_MS = 3000                          -- kirim tampilan karakterku ke teman tiap 3 detik
-local lastRecv, lastTask = 0, 0
+local lastRecv, lastTask, lastSeatTask = 0, 0, 0
 local frozen = false                          -- true selama teman ditahan di tempat (dia pause)
 local friendBlip
 BLIP_AMAN = BLIP_AMAN or {}                  -- blip milik job.lua: tidak boleh disembunyikan hideBlips
@@ -101,6 +101,19 @@ local function dist(ax, ay, az, bx, by, bz)
   return math.sqrt((ax-bx)^2 + (ay-by)^2 + (az-bz)^2)
 end
 
+-- penanda di kolom model_mobil: pengirim adalah PENUMPANG di mobil yang sedang disetir pemain lain
+local PENUMPANG = -1
+
+-- kursi penumpang (0, 1, 2, ...) pertama yang kosong; kursi sopir (-1) tidak pernah dipilih. nil = penuh.
+local function kursiKosong(v, kecuali)
+  local maks = N.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(v) or 0
+  for k = 0, maks - 1 do
+    local p = N.GET_PED_IN_VEHICLE_SEAT(v, k)
+    if p == 0 or p == nil or p == kecuali then return k end
+  end
+  return nil
+end
+
 ---------------------------------------------------------------- jalanan kosong
 local lastBersih = 0
 local function emptyFrame()
@@ -143,6 +156,8 @@ local function sendState()
     if N.GET_PED_IN_VEHICLE_SEAT(v, -1) == me then     -- hanya pengemudi yang mengirim mobil
       ent, vm = v, N.GET_ENTITY_MODEL(v)
       rx, ry, rz = N.GET_ENTITY_ROTATION(v, 2)
+    elseif exists(veh) and v == veh then               -- penumpang di mobil teman: jangan kirim mobil, cukup tanda
+      vm = PENUMPANG
     end
   end
   local x, y, z    = N.GET_ENTITY_COORDS(ent, true)
@@ -259,7 +274,20 @@ local function updateRemote(now)
 
   if veh and (not exists(veh) or vehModel ~= r.veh) then dropVeh() end
 
-  if r.veh ~= 0 then
+  -- teman penumpang di mobil yang kusetir: dudukkan di kursi penumpang mobilku (posisi ikut mobil)
+  if r.veh == PENUMPANG then
+    local me = N.PLAYER_PED_ID()
+    if N.IS_PED_IN_ANY_VEHICLE(me, false) then
+      local mv = N.GET_VEHICLE_PED_IS_IN(me, false)
+      if N.GET_VEHICLE_PED_IS_IN(ped, false) ~= mv then
+        local k = kursiKosong(mv, ped)
+        if k then N.SET_PED_INTO_VEHICLE(ped, mv, k) end
+      end
+      return
+    end
+  end
+
+  if r.veh > 0 then
     if not veh then
       if not loaded(r.veh) then return end
       local v = N.CREATE_VEHICLE(r.veh, tx, ty, tz, r.h, false, false, false)
@@ -268,7 +296,24 @@ local function updateRemote(now)
       protect(veh)
       N.SET_MODEL_AS_NO_LONGER_NEEDED(r.veh)
     end
-    if not N.IS_PED_IN_ANY_VEHICLE(ped, false) then N.SET_PED_INTO_VEHICLE(ped, veh, -1) end
+
+    -- sopir teman tidak boleh direbut: pemain yang menyusul otomatis duduk di kursi penumpang
+    local me = N.PLAYER_PED_ID()
+    N.SET_PED_CAN_BE_DRAGGED_OUT(ped, false)
+    N.SET_PED_STAY_IN_VEHICLE_WHEN_JACKED(ped, true)
+    if N.GET_PED_IN_VEHICLE_SEAT(veh, -1) == me then          -- terlanjur duduk di kursi sopir: pindah
+      local k = kursiKosong(veh, ped)
+      if k then N.SET_PED_INTO_VEHICLE(me, veh, k) end
+    elseif N.GET_VEHICLE_PED_IS_TRYING_TO_ENTER(me) == veh    -- baru menuju pintu sopir: belokkan ke kursi penumpang
+       and N.GET_SEAT_PED_IS_TRYING_TO_ENTER(me) == -1
+       and now - lastSeatTask > 500 then
+      local k = kursiKosong(veh, ped)
+      if k then
+        lastSeatTask = now
+        N.TASK_ENTER_VEHICLE(me, veh, 10000, k, 1.0, 1, 0)
+      end
+    end
+    if N.GET_PED_IN_VEHICLE_SEAT(veh, -1) ~= ped then N.SET_PED_INTO_VEHICLE(ped, veh, -1) end
     local x, y, z = N.GET_ENTITY_COORDS(veh, true)
     local k = dist(x, y, z, tx, ty, tz) > 8.0 and 1.0 or 0.25
     N.SET_ENTITY_COORDS_NO_OFFSET(veh, x+(tx-x)*k, y+(ty-y)*k, z+(tz-z)*k, false, false, false)
@@ -281,7 +326,7 @@ local function updateRemote(now)
   local err = dist(x, y, z, tx, ty, tz)
   local speed = math.sqrt(r.vx^2 + r.vy^2)
   if err > 4.0 or N.IS_PED_IN_ANY_VEHICLE(ped, false) then
-    N.CLEAR_PED_TASKS(ped)
+    if N.IS_PED_IN_ANY_VEHICLE(ped, false) then N.CLEAR_PED_TASKS_IMMEDIATELY(ped) else N.CLEAR_PED_TASKS(ped) end
     N.SET_ENTITY_COORDS_NO_OFFSET(ped, tx, ty, tz, false, false, false)
   elseif speed > 0.3 then
     if now - lastTask > 250 then          -- jalan/lari dengan animasi
