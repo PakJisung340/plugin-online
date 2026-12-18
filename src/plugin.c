@@ -19,6 +19,7 @@
 #include "mic.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #if defined(__has_include)
 # if __has_include(<plugin_common.h>)
@@ -120,6 +121,36 @@ static uint64_t pick_timer_hash(void)
     return best;
 }
 
+/* ---- diagnosis build: tulis ke roleplay.log apakah byte di alamat penting cocok dengan eboot analisis (9c9b37) ---- */
+typedef struct { const char *nama; unsigned long long va; unsigned n; unsigned char b[24]; } diag_sig_t;
+static const diag_sig_t k_diag[] = {
+    { "regnative", 0x1AB0840ULL, 20, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x50, 0x49, 0x89, 0xF6, 0x49, 0x89, 0xFF } },
+    { "timer", 0x915FB0ULL, 6, { 0x48, 0x8B, 0x07, 0x48, 0x8D, 0x0D } },
+    { "dlc_init", 0x84A7C0ULL, 24, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x41, 0x89, 0xFE, 0x4C, 0x8D, 0x3D, 0xFC, 0x2F, 0xB0, 0x02, 0x49, 0x8B, 0x1F, 0x41 } },
+    { "dlc_load", 0x84EAD0ULL, 24, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xEC, 0x48, 0x0B, 0x00, 0x00, 0x49, 0x89, 0xFC, 0x48 } },
+    { "dlc_add", 0x84F280ULL, 24, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xE4, 0xE0, 0xFF, 0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x20 } },
+    { "dlc_proc", 0x84D7A0ULL, 24, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00, 0x89, 0x95, 0x50, 0xFF } },
+};
+
+static void diag_build(uintptr_t base, size_t tsize, int core_ok)
+{
+    char line[256];
+    size_t pos;
+    unsigned i;
+
+    pos = (size_t)snprintf(line, sizeof line, "roleplay: build base=0x%llx kode=0x%llx core=%s |",
+                           (unsigned long long)base, (unsigned long long)tsize, core_ok ? "ok" : "gagal");
+    for (i = 0; i < sizeof k_diag / sizeof k_diag[0] && pos + 24 < sizeof line; i++) {
+        const diag_sig_t *s = &k_diag[i];
+        const char *hasil;
+        if (!core_ok || !base) hasil = "dilewati";                                      /* base belum tentu benar: jangan baca memori */
+        else if (s->va + s->n > (unsigned long long)tsize) hasil = "diluar";           /* di luar segmen kode: tidak dibaca */
+        else hasil = memcmp((const void *)(base + (uintptr_t)s->va), s->b, s->n) == 0 ? "cocok" : "beda";
+        pos += (size_t)snprintf(line + pos, sizeof line - pos, " %s=%s", s->nama, hasil);
+    }
+    plat_roleplaylog(line);
+}
+
 static void *init_thread(void *arg)
 {
     unsigned waited_ms = 0;
@@ -135,6 +166,7 @@ static void *init_thread(void *arg)
         uintptr_t base = 0; size_t tsize = 0;
         plat_main_module(&base, &tsize);
         core_ok = (shv_core_init_auto(base, tsize, core_log) == 0);
+        diag_build(base, tsize, core_ok);
         if (!core_ok) plat_diag(base, tsize);
     }
     if (!core_ok) {
