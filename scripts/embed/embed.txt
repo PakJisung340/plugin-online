@@ -4,6 +4,7 @@ hud.lua
 roleplay.lua
 scoreboard.lua
 status.lua
+inventory.lua
 tenang.lua
 gerak.lua
 kematian.lua
