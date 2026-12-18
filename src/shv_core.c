@@ -536,3 +536,89 @@ void shv_dump_natives(shv_log_fn sink)
 
 uintptr_t shv_buckets_addr(void) { return g_buckets; }
 uintptr_t shv_register_native_addr(void) { return g_reg; }
+
+/* ===================================================================================================
+ * Pack DLC saat runtime (BUILD CONSOLE: kode 0x2EBC000, hasil analisis statis eboot 91ba32).
+ *   singleton manajer DLC : [base + 0x3F0A600]  (diisi Init 0x9072E0, objek 0x230 byte)
+ *   AddPack(mgr, awalan)  : base + 0x90D020     -> bool; membentuk "<awalan>dlc.rpf", menolak kalau file tidak ada
+ *   ProcessList(mgr,1,0)  : base + 0x90B080     -> memproses daftar pack (mount + setup2.xml)
+ * BELUM diuji di console. Semua fungsi memeriksa byte awal fungsi dulu dan menolak kalau build tidak cocok.
+ * ================================================================================================= */
+#define DLC_OFF_SINGLETON 0x3F0A600ULL
+#define DLC_OFF_ADD       0x90D020ULL
+#define DLC_OFF_PROC      0x90B080ULL
+
+typedef struct { const char *nama; unsigned long long va; unsigned char b[24]; } dlc_sig_t;
+static const dlc_sig_t k_dlc_sig[] = {
+    { "init", 0x9072E0ULL, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x41, 0x89, 0xFE, 0x4C, 0x8D, 0x3D, 0x0C, 0x33, 0x60, 0x03, 0x49, 0x8B, 0x1F, 0x41 } },
+    { "load", 0x90C800ULL, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xEC, 0x78, 0x0B, 0x00, 0x00, 0x49, 0x89, 0xFC, 0x48 } },
+    { "add",  0x90D020ULL, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x81, 0xE4, 0xE0, 0xFF, 0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x40, 0x02, 0x00 } },
+    { "proc", 0x90B080ULL, { 0x55, 0x48, 0x89, 0xE5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xEC, 0x98, 0x00, 0x00, 0x00, 0x89, 0x95, 0x54, 0xFF } },
+};
+
+typedef unsigned char (*dlc_add_fn)(void *mgr, const char *awalan);
+typedef void          (*dlc_proc_fn)(void *mgr, int a, int b);
+static dlc_add_fn  g_dlc_add;     /* diisi saat pemeriksaan lolos; bisa diganti saat uji di host */
+static dlc_proc_fn g_dlc_proc;
+
+/* 0 = lolos, mgr diisi. selain 0 = alasan di msg. */
+static int dlc_cek(void **mgr, char *msg, size_t n)
+{
+    unsigned i;
+    if (!g_base || g_thi <= g_tlo) { snprintf(msg, n, "core belum siap"); return -1; }
+    for (i = 0; i < sizeof k_dlc_sig / sizeof k_dlc_sig[0]; i++) {
+        const dlc_sig_t *s = &k_dlc_sig[i];
+        if (s->va + sizeof s->b > (unsigned long long)(g_thi - g_tlo)) { snprintf(msg, n, "%s: di luar segmen kode", s->nama); return -2; }
+        if (memcmp((const void *)(g_base + (uintptr_t)s->va), s->b, sizeof s->b) != 0) {
+            snprintf(msg, n, "build tidak cocok (fungsi %s beda)", s->nama);
+            return -3;
+        }
+    }
+    *mgr = *(void **)(g_base + (uintptr_t)DLC_OFF_SINGLETON);
+    if (!*mgr) { snprintf(msg, n, "manajer DLC belum dibuat game"); return -4; }
+    if (!g_dlc_add)  g_dlc_add  = (dlc_add_fn)(g_base + (uintptr_t)DLC_OFF_ADD);
+    if (!g_dlc_proc) g_dlc_proc = (dlc_proc_fn)(g_base + (uintptr_t)DLC_OFF_PROC);
+    return 0;
+}
+
+/* Ringkasan untuk roleplay.log: "ok mgr=0x..." atau alasan gagal. */
+void shv_dlc_diag(char *msg, size_t n)
+{
+    void *mgr = 0; char why[96];
+    if (dlc_cek(&mgr, why, sizeof why) == 0) snprintf(msg, n, "ok mgr=0x%llx", (unsigned long long)(uintptr_t)mgr);
+    else snprintf(msg, n, "%s", why);
+}
+
+/* Awalan harus berupa path aman yang diakhiri "/", contoh "/data/GoldHEN/Roleplay/dlc/uji/". */
+static int dlc_awalan_sah(const char *p)
+{
+    size_t i, len = p ? strlen(p) : 0;
+    if (len < 2 || len > 200 || p[len - 1] != '/') return 0;
+    for (i = 0; i < len; i++) {
+        char c = p[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-' || c == '/' || c == ':')) return 0;
+    }
+    return strstr(p, "..") == 0;
+}
+
+/* Daftarkan satu pack. return 1 = diterima (atau sudah terdaftar), 0 = ditolak engine (file dlc.rpf tidak ada/tidak terbaca), <0 = tidak dijalankan */
+int shv_dlc_tambah(const char *awalan, char *msg, size_t n)
+{
+    void *mgr = 0; int r;
+    if (!dlc_awalan_sah(awalan)) { snprintf(msg, n, "awalan tidak valid (harus berakhir /, tanpa karakter aneh)"); return -10; }
+    r = dlc_cek(&mgr, msg, n);
+    if (r) return r;
+    r = g_dlc_add(mgr, awalan) & 0xFF;
+    snprintf(msg, n, r ? "AddPack diterima" : "AddPack menolak (dlc.rpf tidak ditemukan di path itu?)");
+    return r ? 1 : 0;
+}
+
+/* Proses daftar pack (mount dlc.rpf dan baca setup2.xml). Dipanggil terpisah supaya bisa diuji bertahap. */
+int shv_dlc_proses(char *msg, size_t n)
+{
+    void *mgr = 0; int r = dlc_cek(&mgr, msg, n);
+    if (r) return r;
+    g_dlc_proc(mgr, 1, 0);
+    snprintf(msg, n, "ProcessList selesai");
+    return 1;
+}
