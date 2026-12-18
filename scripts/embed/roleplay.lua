@@ -173,7 +173,7 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "R" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
@@ -193,6 +193,7 @@ local function receive(now, maxPkt)
     end
     if jenis == MAGIC .. "C" and ROLEPLAY.perintah then ROLEPLAY.perintah(d:sub(8)) end
     if jenis == MAGIC .. "J" and JOB and JOB.pesan then JOB.pesan(d:sub(8)) end
+    if jenis == MAGIC .. "R" and RESOURCE and RESOURCE.paket then RESOURCE.paket(d:sub(8)) end   -- potongan resource server
     if #d == SIZE and d:sub(1, 7) == MAGIC .. "S" then
       local _, m, x, y, z, h, vx, vy, vz, vm, rx, ry, rz = string.unpack(FMT, d)
       if not remote then native.notify("roleplay: teman masuk sesi"); log("roleplay: teman masuk") end
@@ -774,6 +775,7 @@ function ROLEPLAY.simpanJob(job, uang)
 end
 
 -- pesan job ke teman (medis, borgol, bayar, dst). Relay meneruskannya apa adanya.
+function ROLEPLAY.kirimResource(nomor) if aktif then native.udp_send(MAGIC .. "R" .. nomor) end end
 function ROLEPLAY.kirimJob(msg) if aktif and idPemain then native.udp_send(MAGIC .. "J" .. idPemain .. " " .. msg) end end
 
 -- simpan lapar/haus ke database PC (satu paket "W" bersama data karakter), tanpa menunggu balasan
