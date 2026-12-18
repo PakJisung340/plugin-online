@@ -53,19 +53,20 @@ local JOBCENTER = { x = -265.0, y = -963.6, z = 31.2, sprite = 351 }
 
 -- id = urutan. base = lingkaran markas. armada = { { model, nama }, ... } (model addon yang belum terpasang akan ditolak sendiri).
 local JOBS = {
-  { id = 1, nama = "Polisi",   gaji = 400, sprite = 60,  warna = 3,  base = { x = 454.6,  y = -1017.4, z = 28.4 },
+  { id = 1, nama = "Polisi",   blip = "Kantor Polisi",       gaji = 400, sprite = 60,  warna = 3,  base = { x = 454.6,  y = -1017.4, z = 28.4 },
     armada = { { "police", "Mobil patroli" }, { "police2", "Patroli Buffalo" }, { "police3", "Patroli Interceptor" },
                { "policeb", "Motor polisi" }, { "riot", "Mobil huru-hara" },
                { "mazda6", "Sedan polisi (addon)" }, { "r1200rtp", "Motor polantas (addon)" } },
     heli = { model = "polmav", nama = "Helikopter polisi", ambil = { x = 461.1, y = -981.5, z = 43.6 },
              spawn = { x = 449.5, y = -981.2, z = 43.7, h = 92.6 } } },
-  { id = 2, nama = "Mechanic", gaji = 300, sprite = 446, warna = 47, base = { x = -347.3, y = -133.4,  z = 39.0 },
+  { id = 2, nama = "Mechanic", blip = "Bengkel Mechanic",    gaji = 300, sprite = 446, warna = 47, base = { x = -347.3, y = -133.4,  z = 39.0 },
     armada = { { "flatbed", "Truk derek (flatbed)" }, { "towtruck", "Mobil derek" }, { "slamvan3", "SlamVan" } } },
-  { id = 3, nama = "Medis",    gaji = 400, sprite = 61,  warna = 1,  base = { x = 307.7,  y = -1433.4, z = 28.9 },
+  { id = 3, nama = "Medis",    blip = "Rumah Sakit Pillbox", gaji = 400, sprite = 61,  warna = 1,  base = { x = 299.3,  y = -582.3,  z = 43.26 },
+    spawn = { x = 294.4, y = -585.6, z = 43.2, h = 338.6 },   -- kendaraan medis muncul di depan Pillbox Hill Medical Center
     armada = { { "ambulance", "Ambulans" }, { "baller", "Mobil medis" }, { "klx151", "Motor medis (addon)" } } },
-  { id = 4, nama = "Taxi",     gaji = 250, sprite = 198, warna = 5,  base = { x = 909.5,  y = -177.0,  z = 74.2 },
+  { id = 4, nama = "Taxi",     blip = "Pangkalan Taxi",      gaji = 250, sprite = 198, warna = 5,  base = { x = 909.5,  y = -177.0,  z = 74.2 },
     armada = { { "taxi", "Taxi" } } },
-  { id = 5, nama = "Pedagang", gaji = 150, sprite = 52,  warna = 2,  base = { x = 195.2,  y = -934.0,  z = 30.7 },
+  { id = 5, nama = "Pedagang", blip = "Warung Pedagang",    gaji = 150, sprite = 52,  warna = 2,  base = { x = 195.2,  y = -934.0,  z = 30.7 },
     armada = { { "bodhi2", "Tahu bulat" }, { "cruiser", "Sepeda cilok" } } },
 }
 
@@ -254,8 +255,10 @@ local function pasangBlip()
   blips = {}
   if not aktif() then return end
   blips[1] = buatBlip(JOBCENTER.x, JOBCENTER.y, JOBCENTER.z, JOBCENTER.sprite, 0, "Job Center")
-  local j = jobAktif()
-  if j then blips[2] = buatBlip(j.base.x, j.base.y, j.base.z, j.sprite, j.warna, "Markas " .. j.nama) end
+  -- kantor polisi, rumah sakit (Pillbox), warung pedagang, mechanic, dan taxi: tampil di peta SEMUA warga, apa pun jobnya
+  for _, j in ipairs(JOBS) do
+    blips[#blips + 1] = buatBlip(j.base.x, j.base.y, j.base.z, j.sprite, j.warna, j.blip or ("Markas " .. j.nama))
+  end
 end
 
 ---------------------------------------------------------------- menu
@@ -306,6 +309,7 @@ local function ambilKendaraan(j, k, titik)
   hapusKendaraan()
   local ped = me()
   local x, y, z, h
+  titik = titik or j.spawn                  -- Medis: selalu muncul di titik spawn Pillbox
   if titik then x, y, z, h = titik.x, titik.y, titik.z, titik.h
   else
     x, y, z = N.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ped, 0.0, 5.0, 0.0)
