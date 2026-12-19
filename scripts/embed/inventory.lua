@@ -15,6 +15,10 @@
 --   Di dalam : D-pad pilih slot, L2/R2 ubah jumlah (uang berubah per $1.000), KOTAK pakai, R1 beri ke teman, O tutup
 --   (lepas L1 setelah terbuka; selama terbuka semua kontrol game dimatikan, sama seperti menu job dan admin)
 --
+-- Mode TOKO (Warung Umum, dipanggil job.lua lewat INVENTORY.bukaToko): panel KIRI = inventory pribadi, panel KANAN = barang
+-- warung (slot dengan harga). D-pad pilih (kiri di kolom paling kiri warung pindah ke inventory, kanan di kolom paling kanan
+-- inventory pindah ke warung), L2/R2 jumlah, KOTAK beli (panel warung) atau pakai (panel inventory), O tutup.
+--
 -- Cara dapat item: beli di Warung atau dari Pedagang (job.lua) masuk ke sini, bukan langsung dimakan. Skrip lain:
 --   INVENTORY.tambah("roti", 2)  -> true kalau muat    INVENTORY.kurang("roti", 1)  INVENTORY.jumlah("roti")
 --   INVENTORY.muat("roti", 2)    INVENTORY.berat()     INVENTORY.terbuka()
@@ -107,6 +111,8 @@ local terbuka, sel, jumlahBeri, bukaAt = false, 1, 1, 0
 local barisAwal = 0             -- baris pertama yang terlihat di grid
 local sibuk = false             -- sedang makan/minum
 local cache, cacheAt = {}, -10000
+local toko = nil                -- mode toko: { judul, barang, beli, fokus = "kanan" | "kiri", sel, jml }
+local TOKO_MAKS = 20            -- paling banyak dibeli sekali tekan
 
 local function ya(v) return v == true or (type(v) == "number" and v ~= 0) end
 local function aktif() return ROLEPLAY ~= nil and ROLEPLAY.aktif() end
@@ -129,6 +135,7 @@ local function uangSaya() return (JOB and JOB.uang and JOB.uang()) or 0 end
 
 function INVENTORY.jumlah(kode) return stok[kode] or 0 end
 function INVENTORY.terbuka() return terbuka end
+function INVENTORY.tokoTerbuka() return terbuka and toko ~= nil end
 function INVENTORY.berat()
   local b = 0.0
   for kode, n in pairs(stok) do if ITEM[kode] then b = b + ITEM[kode].berat * n end end
@@ -264,6 +271,7 @@ local function gambarSlot(l, t, sw, it, pilih)
   teks(string.upper(potong(it.nama, 12)), l + sw / 2, t + SH - tinggiNama + 0.005, 0.24, 247, nil, nil, "t")
   local txt
   if it.jenis == "uang" then txt = rupiah(it.jml)
+  elseif it.jenis == "toko" then txt = rupiah(it.harga)
   elseif it.jenis == "senjata" then txt = it.jml > 0 and tostring(it.jml) or nil
   else txt = tostring(it.jml) end
   if txt then teks(txt, l + sw - 0.004, t + 0.004, 0.26, 255, nil, nil, "k") end
@@ -276,6 +284,32 @@ local function kotakTombol(cx, y, w, h, judul, nilai, petunjuk, biru)
   teks(judul, cx, y + 0.006, 0.22, 215, nil, nil, "t")
   teks(nilai, cx, y + 0.026, 0.34, 255, nil, nil, "t")
   teks(petunjuk, cx, y + h - 0.021, 0.20, 175, nil, nil, "t")
+end
+
+-- panel kanan mode toko: grid barang warung + rincian barang terpilih
+local function gambarPanelToko(kanan, pw, sw, gx)
+  local t = toko
+  local nT = math.min(#t.barang, KOL * BARIS_TAMPIL)
+  for i = 1, nT do
+    local b = t.barang[i]
+    local br, k = (i - 1) // KOL, (i - 1) % KOL
+    gambarSlot(kanan + k * (sw + gx), GRID_Y + br * (SH + GAP_Y), sw,
+               { kode = b.kode, nama = b.nama, jenis = "toko", harga = b.harga }, t.fokus == "kanan" and i == t.sel)
+  end
+  local b = t.barang[t.sel]
+  local baris = math.ceil(nT / KOL)
+  if b and baris < BARIS_TAMPIL then
+    local y = GRID_Y + baris * (SH + GAP_Y) + 0.02
+    local x = kanan + 0.012
+    local d = ITEM[b.kode]
+    teks(string.upper(b.nama) .. "   " .. rupiah(b.harga), x, y, 0.42, 255)
+    if d then
+      teks(string.upper(d.ket or ""), x, y + 0.040, 0.26, 190)
+      teks(string.format("BERAT   %.1f KG (SATUAN)", d.berat), x, y + 0.072, 0.30, 230)
+      if d.lapar > 0 then teks("KENYANG   +" .. d.lapar, x, y + 0.104, 0.30, 251, 140, 0) end
+      if d.haus > 0 then teks("HAUS   +" .. d.haus, x, y + 0.136, 0.30, 30, 136, 229) end
+    end
+  end
 end
 
 local function gambar(daftar)
@@ -307,7 +341,7 @@ local function gambar(daftar)
   for br = 0, BARIS_TAMPIL - 1 do
     for k = 0, KOL - 1 do
       local idx = (barisAwal + br) * KOL + k + 1
-      gambarSlot(kiri + k * (sw + gx), GRID_Y + br * (SH + GAP_Y), sw, daftar[idx], idx == sel)
+      gambarSlot(kiri + k * (sw + gx), GRID_Y + br * (SH + GAP_Y), sw, daftar[idx], idx == sel and (not toko or toko.fokus == "kiri"))
     end
   end
   if totalBaris > BARIS_TAMPIL then                -- penunjuk gulir
@@ -319,14 +353,18 @@ local function gambar(daftar)
 
   ---- panel kanan: rincian item terpilih
   local it = daftar[sel]
-  teks("RINCIAN", kanan, LABEL_Y, 0.55, 255)
-  if BANK and BANK.saldo then
+  teks(toko and toko.judul or "RINCIAN", kanan, LABEL_Y, 0.55, 255)
+  if toko then
+    teks("UANGMU  " .. rupiah(uangSaya()), kanan, BAR_Y + 0.004, 0.30, 120, 220, 120)
+  elseif BANK and BANK.saldo then
     teks("SALDO BANK  " .. rupiah(BANK.saldo()), kanan, BAR_Y + 0.004, 0.30, 130, 170, 255)
   end
   local tinggiGrid = BARIS_TAMPIL * (SH + GAP_Y) - GAP_Y
   rect(kanan, GRID_Y, pw, tinggiGrid, 24, 26, 30, 128)
   bingkai(kanan, GRID_Y, pw, tinggiGrid, 255, 255, 255, 26)
-  if it then
+  if toko then
+    gambarPanelToko(kanan, pw, sw, gx)
+  elseif it then
     local bw = 0.15 / ASPECT * 1.6
     rect(kanan + 0.012, GRID_Y + 0.014, bw, 0.20, 255, 255, 255, 8)
     bingkai(kanan + 0.012, GRID_Y + 0.014, bw, 0.20, 255, 255, 255, 26)
@@ -358,12 +396,31 @@ local function gambar(daftar)
   local jml = it and (it.jenis == "uang" and rupiah(jumlahBeri) or tostring(jumlahBeri)) or "-"
   local aksi = "PAKAI"
   if it and it.jenis == "senjata" then aksi = it.dipegang and "SIMPAN" or "PEGANG" end
-  kotakTombol(cx, GRID_Y + 0.025, bw2, 0.085, "JUMLAH", jml, "L2 / R2", true)
-  kotakTombol(cx, GRID_Y + 0.13, bw2, 0.085, "AKSI", aksi, "KOTAK", false)
-  kotakTombol(cx, GRID_Y + 0.235, bw2, 0.085, "BERI", "TEMAN", "R1", true)
+  if toko then
+    local b = toko.barang[toko.sel]
+    if toko.fokus == "kanan" then
+      kotakTombol(cx, GRID_Y + 0.025, bw2, 0.085, "JUMLAH", tostring(toko.jml), "L2 / R2", true)
+      kotakTombol(cx, GRID_Y + 0.13, bw2, 0.085, "AKSI", "BELI", "KOTAK", false)
+      kotakTombol(cx, GRID_Y + 0.235, bw2, 0.085, "TOTAL", b and rupiah(b.harga * toko.jml) or "-", "", true)
+    else
+      kotakTombol(cx, GRID_Y + 0.025, bw2, 0.085, "JUMLAH", jml, "L2 / R2", true)
+      kotakTombol(cx, GRID_Y + 0.13, bw2, 0.085, "AKSI", aksi, "KOTAK", false)
+      kotakTombol(cx, GRID_Y + 0.235, bw2, 0.085, "BERI", "TEMAN", "R1", true)
+    end
+  else
+    kotakTombol(cx, GRID_Y + 0.025, bw2, 0.085, "JUMLAH", jml, "L2 / R2", true)
+    kotakTombol(cx, GRID_Y + 0.13, bw2, 0.085, "AKSI", aksi, "KOTAK", false)
+    kotakTombol(cx, GRID_Y + 0.235, bw2, 0.085, "BERI", "TEMAN", "R1", true)
+  end
 
   ---- bawah: petunjuk tombol
-  teks("D-PAD: PILIH     L2 / R2: JUMLAH     KOTAK: PAKAI     R1: BERI     O: TUTUP", 0.5, GRID_Y + tinggiGrid + 0.03, 0.28, 205, nil, nil, "t")
+  local petunjuk = "D-PAD: PILIH     L2 / R2: JUMLAH     KOTAK: PAKAI     R1: BERI     O: TUTUP"
+  if toko then
+    petunjuk = toko.fokus == "kanan"
+      and "D-PAD: PILIH     L2 / R2: JUMLAH     KOTAK: BELI     D-PAD KIRI: INVENTORY     O: TUTUP"
+      or "D-PAD: PILIH     KOTAK: PAKAI     R1: BERI     D-PAD KANAN: " .. toko.judul .. "     O: TUTUP"
+  end
+  teks(petunjuk, 0.5, GRID_Y + tinggiGrid + 0.03, 0.28, 205, nil, nil, "t")
 end
 
 ---------------------------------------------------------------- aksi
@@ -510,6 +567,54 @@ local function pilih(daftar, baru)
   jumlahBeri = minJumlah(daftar[sel])
 end
 
+-- dipanggil job.lua (Warung Umum). barang = { { kode, nama, harga, lapar, haus }, ... }
+-- beli(barang, jumlah) -> true kalau pembelian berhasil (uang dan inventory diurus job.lua)
+function INVENTORY.bukaToko(judul, barang, beli)
+  if terbuka or not aktif() or not bisaBuka() or type(barang) ~= "table" or #barang < 1 then return false end
+  toko = { judul = judul or "WARUNG", barang = barang, beli = beli, fokus = "kanan", sel = 1, jml = 1 }
+  terbuka, sel, bukaAt, barisAwal, cacheAt = true, 1, GetGameTimer(), 0, -10000
+  jumlahBeri = minJumlah(daftarItem()[1])
+  return true
+end
+
+local function inputToko(daftar)
+  local t = toko
+  local nT = math.min(#t.barang, KOL * BARIS_TAMPIL)
+  local n = #daftar
+  if tekan(TOMBOL_TUTUP) then terbuka = false; return end
+  if t.fokus == "kanan" then
+    if tekan(172) and t.sel - KOL >= 1 then t.sel = t.sel - KOL end
+    if tekan(173) and t.sel + KOL <= nT then t.sel = t.sel + KOL end
+    if tekan(174) then
+      if (t.sel - 1) % KOL == 0 then t.fokus = "kiri" else t.sel = t.sel - 1 end
+    end
+    if tekan(175) and t.sel < nT and t.sel % KOL ~= 0 then t.sel = t.sel + 1 end
+    if tekan(TOMBOL_KURANG) then t.jml = math.max(1, t.jml - 1) end
+    if tekan(TOMBOL_TAMBAH) then t.jml = math.min(TOKO_MAKS, t.jml + 1) end
+    if tekan(TOMBOL_PAKAI) and t.beli then
+      t.beli(t.barang[t.sel], t.jml)
+      cacheAt = -10000
+    end
+  else
+    local it = daftar[sel]
+    if tekan(172) and sel - KOL >= 1 then pilih(daftar, sel - KOL) end
+    if tekan(173) then
+      if sel + KOL <= n then pilih(daftar, sel + KOL)
+      elseif math.floor((n - 1) / KOL) > math.floor((sel - 1) / KOL) then pilih(daftar, n) end
+    end
+    if tekan(174) and sel > 1 then pilih(daftar, sel - 1) end
+    if tekan(175) then
+      if sel % KOL == 0 or sel >= n then t.fokus = "kanan" else pilih(daftar, sel + 1) end
+    end
+    it = daftar[sel]
+    if tekan(TOMBOL_KURANG) then jumlahBeri = math.max(minJumlah(it), jumlahBeri - langkahJumlah(it)) end
+    if tekan(TOMBOL_TAMBAH) then jumlahBeri = math.min(maksJumlah(it), jumlahBeri + langkahJumlah(it)) end
+    jumlahBeri = math.max(minJumlah(it), math.min(maksJumlah(it), jumlahBeri))
+    if tekan(TOMBOL_PAKAI) then pakai(it) end
+    if tekan(TOMBOL_BERI) then beri(it) end
+  end
+end
+
 CreateThread(function()
   local dimuat = false
   while true do
@@ -524,6 +629,7 @@ CreateThread(function()
         log("inventory: dimuat " .. jenis .. " jenis item")
       end
       if not terbuka then
+        toko = nil
         if tahan(TOMBOL_MOD) and tekan(TOMBOL_BUKA) and bisaBuka() then
           terbuka, sel, bukaAt, barisAwal, cacheAt = true, 1, GetGameTimer(), 0, -10000
           jumlahBeri = minJumlah(daftarItem()[1])
@@ -536,6 +642,7 @@ CreateThread(function()
         gambar(daftar)
         if sekarat() then terbuka = false
         elseif GetGameTimer() - bukaAt > 250 then          -- abaikan tekanan yang sama dengan yang membuka
+          if toko then inputToko(daftar) else
           local it = daftar[sel]
           local n = #daftar
           if tekan(TOMBOL_TUTUP) then terbuka = false
@@ -554,10 +661,11 @@ CreateThread(function()
             if tekan(TOMBOL_PAKAI) then pakai(it) end
             if tekan(TOMBOL_BERI) then beri(it) end
           end
+          end
         end
       end
     else
-      dimuat, terbuka = false, false
+      dimuat, terbuka, toko = false, false, nil
       stok = {}
     end
     Wait(0)
