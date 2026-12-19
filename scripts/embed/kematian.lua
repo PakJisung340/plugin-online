@@ -190,7 +190,7 @@ local function sekarat()
     N.ENABLE_CONTROL_ACTION(0, 1, true)                  -- kamera tetap bisa diputar
     N.ENABLE_CONTROL_ACTION(0, 2, true)
     if ya(N.IS_DISABLED_CONTROL_JUST_PRESSED(0, TOMBOL_SINYAL)) and now - sinyalAt > JEDA_SINYAL_MS then
-      if ROLEPLAY.teman() then
+      if ROLEPLAY.teman() or (ROLEPLAY.papan and #ROLEPLAY.papan() > 0) then      -- ada pemain lain online (walau jauh)
         local sx, sy, sz = N.GET_ENTITY_COORDS(ped, true)
         sinyalAt = now
         KEMATIAN.sinyal = 1
