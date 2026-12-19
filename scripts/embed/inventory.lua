@@ -1,7 +1,7 @@
 -- inventory.lua: port indoguys_inven (ESX, NUI) untuk PS4/Velora. Hanya inventory pribadi, tampilan mengikuti NUI aslinya:
 -- layar digelapkan, panel kiri berisi grid slot (ikon, jumlah di kanan atas, nama di bar bawah) dengan bar berat biru #466887,
 -- kolom tombol di tengah (jumlah / pakai / beri), panel kanan berisi rincian item yang dipilih.
--- Toko, bagasi, gudang, dan server ESX/MySQL dari resource aslinya tidak ikut (tidak ada di Velora).
+-- Toko, gudang, dan server ESX/MySQL dari resource aslinya tidak ikut (tidak ada di Velora). Bagasi kendaraan ada (mode BAGASI di bawah).
 --
 -- Isi inventory:
 --   * Uang Tunai  : slot selalu ada, jumlahnya = JOB.uang() (job.lua tetap sumber uang; bank, toko mobil, gaji tidak berubah)
@@ -19,6 +19,12 @@
 -- warung (slot dengan harga). D-pad pilih (kiri di kolom paling kiri warung pindah ke inventory, kanan di kolom paling kanan
 -- inventory pindah ke warung), L2/R2 jumlah, KOTAK beli (panel warung) atau pakai (panel inventory), O tutup.
 --
+-- Mode BAGASI (dipanggil lucky_menu.lua, tombol Bagasi, lewat INVENTORY.bukaBagasi): panel KIRI = inventory pemain, panel KANAN = isi bagasi
+-- kendaraan. SEMUA kendaraan punya bagasi (milik sendiri, milik pemain lain, kendaraan umum) dan isinya dipakai bersama semua pemain:
+-- datanya dipegang relay.py (bagasi.json), bukan PS4. Pemain lain yang membuka bagasi yang sama melihat perubahan langsung.
+-- D-pad pilih (kanan di kolom paling kanan inventory pindah ke bagasi, kiri di kolom paling kiri bagasi kembali ke inventory),
+-- L2/R2 jumlah, KOTAK pindahkan (simpan / ambil), O tutup. Hanya makanan dan bahan kerja yang bisa masuk (uang dan senjata tidak).
+--
 -- Cara dapat item: beli di Warung atau dari Pedagang (job.lua) masuk ke sini, bukan langsung dimakan. Skrip lain:
 --   INVENTORY.tambah("roti", 2)  -> true kalau muat    INVENTORY.kurang("roti", 1)  INVENTORY.jumlah("roti")
 --   INVENTORY.muat("roti", 2)    INVENTORY.berat()     INVENTORY.terbuka()
@@ -34,6 +40,10 @@ local TOMBOL_TUTUP = 202     -- O
 local TOMBOL_KURANG, TOMBOL_TAMBAH = 207, 208   -- L2 / R2
 local BERAT_MAKS   = 15.0    -- kg (Config.MaxWeight di resource aslinya). Uang dan senjata tidak ikut berat.
 local JARAK_BERI   = 3.0     -- meter ke teman
+local BAGASI_BERAT_MAKS = 50.0   -- kg isi satu bagasi (tampilan; batas sebenarnya di relay.py: BAGASI_BERAT_MAKS)
+local BAGASI_POLL_MS    = 2000   -- segarkan isi bagasi tiap 2 detik selama terbuka
+local BAGASI_ULANG_MS   = 1500   -- kirim ulang perintah bagasi kalau belum dibalas
+local BAGASI_COBA_MAKS  = 5      -- setelah sekian kali tanpa balasan, menyerah
 local UANG_LANGKAH = 1000    -- L2/R2 pada slot uang
 local UANG_MAKS_KIRIM = 100000000
 local LAMA_MAKAN   = 2500    -- ms animasi makan/minum
@@ -127,6 +137,9 @@ local barisAwal = 0             -- baris pertama yang terlihat di grid
 local sibuk = false             -- sedang makan/minum
 local cache, cacheAt = {}, -10000
 local toko = nil                -- mode toko: { judul, barang, beli, fokus = "kanan" | "kiri", sel, jml }
+local bgs = nil                 -- mode bagasi: { key, platTeks, fokus = "kiri" | "kanan", sel, jml, baris, daftar, isi = nil | {kode=jumlah}, mulai, pollAt }
+local bgsTunda = {}             -- perintah bagasi yang menunggu balasan relay: seq -> { op, key, kode, n, kirimAt, coba, pesan }
+local bgsSeq = 0
 local TOKO_MAKS = 20            -- paling banyak dibeli sekali tekan
 
 local function ya(v) return v == true or (type(v) == "number" and v ~= 0) end
@@ -220,6 +233,108 @@ end
 local function maksJumlah(it) return (it.jenis == "senjata") and 1 or math.max(1, it.jml) end
 local function minJumlah(it) return it.jenis == "uang" and math.max(1, math.min(UANG_LANGKAH, it.jml)) or 1 end
 local function langkahJumlah(it) return it.jenis == "uang" and UANG_LANGKAH or 1 end
+
+---------------------------------------------------------------- bagasi: data (isi dipegang relay.py)
+local function listBagasi(isi)
+  local out = {}
+  for _, it in ipairs(DAFTAR) do
+    local n = isi and isi[it.kode]
+    if n and n > 0 then
+      out[#out + 1] = { kode = it.kode, nama = it.nama, jenis = "makanan", jml = n, berat = it.berat, ket = it.ket,
+                        lapar = it.lapar, haus = it.haus, ref = it }
+    end
+  end
+  return out
+end
+
+local function beratBagasi(isi)
+  local b = 0.0
+  for kode, n in pairs(isi or {}) do if ITEM[kode] then b = b + ITEM[kode].berat * n end end
+  return b
+end
+
+local function parseIsiBagasi(s)
+  local t = {}
+  if s and s ~= "-" then
+    for k, n in s:gmatch("([a-z0-9]+)%.(%d+)") do t[k] = tonumber(n) end
+  end
+  return t
+end
+
+local function kirimBagasi(pesan) if ROLEPLAY and ROLEPLAY.kirimBagasi then ROLEPLAY.kirimBagasi(pesan) end end
+
+local function seqBagasi()
+  if bgsSeq == 0 then bgsSeq = (GetGameTimer() % 100000000) + 1 end      -- awal acak: seq unik antar sesi (relay mengingat 60 detik)
+  bgsSeq = bgsSeq % 999999999 + 1
+  return bgsSeq
+end
+
+-- kembalikan barang ke tas tanpa cek berat (barang tadi memang dari tas)
+local function tambahPaksa(kode, n)
+  stok[kode] = (stok[kode] or 0) + n
+  simpan()
+  cacheAt = -10000
+end
+
+-- s = simpan ke bagasi, t = ambil dari bagasi. Dikirim ulang (seq sama) sampai dibalas relay; lihat prosesBagasi.
+local function kirimOp(op, key, kode, n)
+  local seq = seqBagasi()
+  local pesan = string.format("%s %s %s %d %d", op, key, kode, n, seq)
+  bgsTunda[seq] = { op = op, key = key, kode = kode, n = n, kirimAt = GetGameTimer(), coba = 1, pesan = pesan }
+  kirimBagasi(pesan)
+end
+
+-- dipanggil terus (juga saat inventory sudah ditutup): kirim ulang perintah yang belum dibalas, atau menyerah
+local function prosesBagasi()
+  local now = GetGameTimer()
+  for seq, p in pairs(bgsTunda) do
+    if now - p.kirimAt >= BAGASI_ULANG_MS then
+      if p.coba >= BAGASI_COBA_MAKS then
+        bgsTunda[seq] = nil
+        if p.op == "s" then
+          tambahPaksa(p.kode, p.n)
+          notif("server bagasi tidak merespons\n" .. (ITEM[p.kode] and ITEM[p.kode].nama or p.kode) .. " dikembalikan")
+        else
+          notif("server bagasi tidak merespons")
+        end
+      else
+        p.coba, p.kirimAt = p.coba + 1, now
+        kirimBagasi(p.pesan)
+      end
+    end
+  end
+end
+
+-- dipanggil roleplay.lua untuk paket "MABAR1b": "<seq> <ok|penuh|kosong|tolak> <jumlah> <kunci> <isi>"
+function INVENTORY.bagasiPaket(d)
+  local seq, hasil, n, key, isi = tostring(d):match("^(%d+) (%a+) (%d+) (%d+%-[A-Z0-9]+) (%S+)$")
+  if not seq then return end
+  seq, n = tonumber(seq), tonumber(n)
+  if bgs and bgs.key == key then bgs.isi = parseIsiBagasi(isi) end     -- setiap paket membawa isi terbaru
+  local p = bgsTunda[seq]
+  if not p then return end
+  bgsTunda[seq] = nil
+  local nama = ITEM[p.kode] and ITEM[p.kode].nama or p.kode
+  if p.op == "s" then
+    if hasil == "ok" then
+      notif("disimpan ke bagasi: " .. nama .. " x" .. p.n)
+    else
+      tambahPaksa(p.kode, p.n)
+      notif((hasil == "penuh" and "bagasi penuh" or "bagasi menolak") .. "\n" .. nama .. " dikembalikan")
+    end
+  else
+    if hasil == "ok" and n > 0 then
+      if INVENTORY.tambah(p.kode, n) then
+        notif("diambil dari bagasi: " .. nama .. " x" .. n)
+      else
+        kirimOp("s", p.key, p.kode, n)            -- inventory berubah dan tidak muat lagi: kembalikan ke bagasi
+        notif("inventory penuh\n" .. nama .. " dikembalikan ke bagasi")
+      end
+    else
+      notif(nama .. " sudah tidak ada di bagasi")
+    end
+  end
+end
 
 ---------------------------------------------------------------- gambar (gaya NUI: layar gelap, slot transparan, aksen biru #466887)
 local ASPECT = 16 / 9
@@ -349,6 +464,41 @@ local function gambarPanelToko(kanan, pw, sw, gx)
   end
 end
 
+-- panel kanan mode bagasi: grid isi bagasi (bisa digulir)
+local function gambarPanelBagasi(kanan, pw, sw, gx)
+  local b = bgs
+  if not b.isi then
+    local lama = GetGameTimer() - b.mulai > 6000
+    teks(lama and "SERVER TIDAK MERESPONS" or "MEMUAT BAGASI...", kanan + pw / 2, GRID_Y + 0.12, 0.40, 190, nil, nil, "t")
+    return
+  end
+  local d = listBagasi(b.isi)
+  b.daftar = d
+  local n = #d
+  if n == 0 then
+    teks("BAGASI KOSONG", kanan + pw / 2, GRID_Y + 0.12, 0.45, 190, nil, nil, "t")
+    teks("KOTAK di inventory: simpan barang ke bagasi", kanan + pw / 2, GRID_Y + 0.17, 0.26, 150, nil, nil, "t")
+    return
+  end
+  local totalBaris = math.max(BARIS_TAMPIL, math.ceil(n / KOL))
+  local barisSel = math.floor((b.sel - 1) / KOL)
+  if barisSel < b.baris then b.baris = barisSel end
+  if barisSel > b.baris + BARIS_TAMPIL - 1 then b.baris = barisSel - BARIS_TAMPIL + 1 end
+  b.baris = math.max(0, math.min(b.baris, totalBaris - BARIS_TAMPIL))
+  for br = 0, BARIS_TAMPIL - 1 do
+    for k = 0, KOL - 1 do
+      local idx = (b.baris + br) * KOL + k + 1
+      gambarSlot(kanan + k * (sw + gx), GRID_Y + br * (SH + GAP_Y), sw, d[idx], b.fokus == "kanan" and idx == b.sel)
+    end
+  end
+  if totalBaris > BARIS_TAMPIL then
+    local th = BARIS_TAMPIL * (SH + GAP_Y) - GAP_Y
+    local x = kanan + pw - 0.004 / ASPECT
+    rect(x, GRID_Y, 0.003 / ASPECT, th, 255, 255, 255, 25)
+    rect(x, GRID_Y + th * b.baris / totalBaris, 0.003 / ASPECT, th * BARIS_TAMPIL / totalBaris, 70, 104, 135, 255)
+  end
+end
+
 local function gambar(daftar)
   local a = tonumber(N.GET_SCREEN_ASPECT_RATIO())
   if a and a > 1.0 and a < 4.0 then ASPECT = a end
@@ -378,7 +528,8 @@ local function gambar(daftar)
   for br = 0, BARIS_TAMPIL - 1 do
     for k = 0, KOL - 1 do
       local idx = (barisAwal + br) * KOL + k + 1
-      gambarSlot(kiri + k * (sw + gx), GRID_Y + br * (SH + GAP_Y), sw, daftar[idx], idx == sel and (not toko or toko.fokus == "kiri"))
+      gambarSlot(kiri + k * (sw + gx), GRID_Y + br * (SH + GAP_Y), sw, daftar[idx],
+                 idx == sel and ((toko == nil and bgs == nil) or (toko ~= nil and toko.fokus == "kiri") or (bgs ~= nil and bgs.fokus == "kiri")))
     end
   end
   if totalBaris > BARIS_TAMPIL then                -- penunjuk gulir
@@ -390,9 +541,15 @@ local function gambar(daftar)
 
   ---- panel kanan: rincian item terpilih
   local it = daftar[sel]
-  teks(toko and toko.judul or "RINCIAN", kanan, LABEL_Y, 0.55, 255)
+  teks(toko and toko.judul or (bgs and ("BAGASI  " .. bgs.platTeks) or "RINCIAN"), kanan, LABEL_Y, 0.55, 255)
   if toko then
     teks("UANGMU  " .. rupiah(uangSaya()), kanan, BAR_Y + 0.004, 0.30, 120, 220, 120)
+  elseif bgs then
+    local bb = beratBagasi(bgs.isi)
+    local f = math.min(1.0, bb / BAGASI_BERAT_MAKS)
+    rect(kanan, BAR_Y, pw, 0.016, 24, 26, 30, 128)
+    rect(kanan, BAR_Y, pw * f, 0.016, f >= 0.9 and 200 or 70, f >= 0.9 and 70 or 104, f >= 0.9 and 70 or 135, 255)
+    teks(string.format("BERAT BAGASI: %.1f / %.1f KG", bb, BAGASI_BERAT_MAKS), kanan, BAR_Y + 0.019, 0.26, 235)
   elseif BANK and BANK.saldo then
     teks("SALDO BANK  " .. rupiah(BANK.saldo()), kanan, BAR_Y + 0.004, 0.30, 130, 170, 255)
   end
@@ -401,6 +558,8 @@ local function gambar(daftar)
   bingkai(kanan, GRID_Y, pw, tinggiGrid, 255, 255, 255, 26)
   if toko then
     gambarPanelToko(kanan, pw, sw, gx)
+  elseif bgs then
+    gambarPanelBagasi(kanan, pw, sw, gx)
   elseif it then
     local bw = 0.15 / ASPECT * 1.6
     rect(kanan + 0.012, GRID_Y + 0.014, bw, 0.20, 255, 255, 255, 8)
@@ -433,7 +592,12 @@ local function gambar(daftar)
   local jml = it and (it.jenis == "uang" and rupiah(jumlahBeri) or tostring(jumlahBeri)) or "-"
   local aksi = "PAKAI"
   if it and it.jenis == "senjata" then aksi = it.dipegang and "SIMPAN" or "PEGANG" end
-  if toko then
+  if bgs then
+    local dari = bgs.fokus == "kanan"
+    kotakTombol(cx, GRID_Y + 0.025, bw2, 0.085, "JUMLAH", tostring(bgs.jml), "L2 / R2", true)
+    kotakTombol(cx, GRID_Y + 0.13, bw2, 0.085, "AKSI", dari and "AMBIL" or "SIMPAN", "KOTAK", false)
+    kotakTombol(cx, GRID_Y + 0.235, bw2, 0.085, "PINDAH", dari and "KE TAS" or "KE BAGASI", "D-PAD", true)
+  elseif toko then
     local b = toko.barang[toko.sel]
     if toko.fokus == "kanan" then
       kotakTombol(cx, GRID_Y + 0.025, bw2, 0.085, "JUMLAH", tostring(toko.jml), "L2 / R2", true)
@@ -456,6 +620,11 @@ local function gambar(daftar)
     petunjuk = toko.fokus == "kanan"
       and "D-PAD: PILIH     L2 / R2: JUMLAH     KOTAK: BELI     D-PAD KIRI: INVENTORY     O: TUTUP"
       or "D-PAD: PILIH     KOTAK: PAKAI     R1: BERI     D-PAD KANAN: " .. toko.judul .. "     O: TUTUP"
+  end
+  if bgs then
+    petunjuk = bgs.fokus == "kanan"
+      and "D-PAD: PILIH     L2 / R2: JUMLAH     KOTAK: AMBIL KE TAS     D-PAD KIRI: INVENTORY     O: TUTUP"
+      or "D-PAD: PILIH     L2 / R2: JUMLAH     KOTAK: SIMPAN KE BAGASI     D-PAD KANAN: BAGASI     O: TUTUP"
   end
   teks(petunjuk, 0.5, GRID_Y + tinggiGrid + 0.03, 0.28, 205, nil, nil, "t")
 end
@@ -610,6 +779,7 @@ end
 -- beli(barang, jumlah) -> true kalau pembelian berhasil (uang dan inventory diurus job.lua)
 function INVENTORY.bukaToko(judul, barang, beli)
   if terbuka or not aktif() or not bisaBuka() or type(barang) ~= "table" or #barang < 1 then return false end
+  bgs = nil
   toko = { judul = judul or "WARUNG", barang = barang, beli = beli, fokus = "kanan", sel = 1, jml = 1 }
   terbuka, sel, bukaAt, barisAwal, cacheAt = true, 1, GetGameTimer(), 0, -10000
   jumlahBeri = minJumlah(daftarItem()[1])
@@ -654,10 +824,105 @@ local function inputToko(daftar)
   end
 end
 
+---------------------------------------------------------------- bagasi: aksi + input
+local function simpanKeBagasi(it, n)
+  local b = bgs
+  if it.jenis ~= "makanan" then notif("hanya makanan dan bahan kerja\nyang bisa disimpan di bagasi"); return end
+  if not b.isi then notif("memuat bagasi..."); return end
+  if next(bgsTunda) then notif("tunggu sebentar"); return end
+  local d = ITEM[it.kode]
+  n = math.min(math.floor(n), stok[it.kode] or 0)
+  if not d or n < 1 then return end
+  if beratBagasi(b.isi) + d.berat * n > BAGASI_BERAT_MAKS + 0.0001 then notif("bagasi penuh"); return end
+  if not INVENTORY.kurang(it.kode, n) then return end          -- keluarkan dari tas dulu; relay yang menentukan diterima / tidak
+  kirimOp("s", b.key, it.kode, n)
+end
+
+local function ambilDariBagasi(it, n)
+  local b = bgs
+  if not b.isi then notif("memuat bagasi..."); return end
+  if next(bgsTunda) then notif("tunggu sebentar"); return end
+  n = math.min(math.floor(n), b.isi[it.kode] or 0)
+  if n < 1 then return end
+  if not INVENTORY.muat(it.kode, n) then notif("inventory penuh"); return end
+  kirimOp("t", b.key, it.kode, n)
+end
+
+local function inputBagasi(daftar)
+  local b = bgs
+  local n = #daftar
+  local d = listBagasi(b.isi)
+  b.daftar = d
+  local nB = #d
+  local fokus0, sel0 = b.fokus, (b.fokus == "kanan") and b.sel or sel
+  if tekan(TOMBOL_TUTUP) then terbuka = false; return end
+  if b.fokus == "kanan" then
+    if nB == 0 then b.fokus = "kiri"; return end
+    b.sel = math.max(1, math.min(b.sel, nB))
+    if tekan(172) and b.sel - KOL >= 1 then b.sel = b.sel - KOL end
+    if tekan(173) then
+      if b.sel + KOL <= nB then b.sel = b.sel + KOL
+      elseif math.floor((nB - 1) / KOL) > math.floor((b.sel - 1) / KOL) then b.sel = nB end
+    end
+    if tekan(174) then
+      if (b.sel - 1) % KOL == 0 then b.fokus = "kiri" else b.sel = b.sel - 1 end
+    end
+    if tekan(175) and b.sel < nB and b.sel % KOL ~= 0 then b.sel = b.sel + 1 end
+    local it = d[b.sel]
+    local maks = it and it.jml or 1
+    if tekan(TOMBOL_KURANG) then b.jml = b.jml - 1 end
+    if tekan(TOMBOL_TAMBAH) then b.jml = b.jml + 1 end
+    b.jml = math.max(1, math.min(maks, b.jml))
+    if it and tekan(TOMBOL_PAKAI) then ambilDariBagasi(it, b.jml) end
+  else
+    if tekan(172) and sel - KOL >= 1 then pilih(daftar, sel - KOL) end
+    if tekan(173) then
+      if sel + KOL <= n then pilih(daftar, sel + KOL)
+      elseif math.floor((n - 1) / KOL) > math.floor((sel - 1) / KOL) then pilih(daftar, n) end
+    end
+    if tekan(174) and sel > 1 then pilih(daftar, sel - 1) end
+    if tekan(175) then
+      if (sel % KOL == 0 or sel >= n) then
+        if nB > 0 then b.fokus = "kanan"; b.sel = math.max(1, math.min(b.sel, nB)) end
+      else pilih(daftar, sel + 1) end
+    end
+    local it = daftar[sel]
+    local maks = (it and it.jenis == "makanan") and it.jml or 1
+    if tekan(TOMBOL_KURANG) then b.jml = b.jml - 1 end
+    if tekan(TOMBOL_TAMBAH) then b.jml = b.jml + 1 end
+    b.jml = math.max(1, math.min(maks, b.jml))
+    if it and tekan(TOMBOL_PAKAI) then simpanKeBagasi(it, b.jml) end
+  end
+  local sel1 = (b.fokus == "kanan") and b.sel or sel
+  if fokus0 ~= b.fokus or sel0 ~= sel1 then b.jml = 1 end      -- ganti pilihan: jumlah kembali ke 1
+  if b.fokus == "kanan" then                                   -- isi bagasi bisa berkurang karena pemain lain
+    local it = d[b.sel]
+    b.jml = math.max(1, math.min(it and it.jml or 1, b.jml))
+  end
+end
+
+-- dipanggil lucky_menu.lua (tombol Bagasi). key = "<model>-<PLAT>" (lihat lucky_menu.lua), teksPlat = tampilan plat.
+-- Mengembalikan true kalau terbuka. Penutupan pintu bagasi diurus pemanggil (menunggu INVENTORY.terbuka() jadi false).
+function INVENTORY.bukaBagasi(key, teksPlat)
+  if terbuka or not aktif() or not bisaBuka() or type(key) ~= "string" then return false end
+  toko = nil
+  local now = GetGameTimer()
+  bgs = { key = key, platTeks = teksPlat or key, fokus = "kiri", sel = 1, jml = 1, baris = 0, daftar = {}, isi = nil, mulai = now, pollAt = now }
+  terbuka, sel, bukaAt, barisAwal, cacheAt = true, 1, now, 0, -10000
+  local daftar = daftarItem()
+  for i, it in ipairs(daftar) do                      -- mulai di barang pertama yang bisa disimpan (bukan uang / senjata)
+    if it.jenis == "makanan" then sel = i; break end
+  end
+  jumlahBeri = minJumlah(daftar[sel])
+  kirimBagasi(string.format("v %s %d", key, seqBagasi()))
+  return true
+end
+
 CreateThread(function()
   local dimuat = false
   while true do
     if aktif() then
+      prosesBagasi()
       if not dimuat then                                   -- sekali per sesi: muat dari database PC
         dimuat = true
         stok = {}
@@ -669,19 +934,27 @@ CreateThread(function()
       end
       if not terbuka then
         toko = nil
+        if bgs then                                        -- bagasi ditutup: beri tahu relay (berhenti mendorong pembaruan)
+          kirimBagasi(string.format("c %s %d", bgs.key, seqBagasi()))
+          bgs = nil
+        end
         if tahan(TOMBOL_MOD) and tekan(TOMBOL_BUKA) and bisaBuka() then
           terbuka, sel, bukaAt, barisAwal, cacheAt = true, 1, GetGameTimer(), 0, -10000
           jumlahBeri = minJumlah(daftarItem()[1])
         end
       else
         N.DISABLE_ALL_CONTROL_ACTIONS(0)
+        if bgs and GetGameTimer() - bgs.pollAt >= BAGASI_POLL_MS then      -- segarkan isi + tanda "masih membuka"
+          bgs.pollAt = GetGameTimer()
+          kirimBagasi(string.format("v %s %d", bgs.key, seqBagasi()))
+        end
         local daftar = daftarItem()
         if sel > #daftar then sel = #daftar end
         if sel < 1 then sel = 1 end
         gambar(daftar)
         if sekarat() then terbuka = false
         elseif GetGameTimer() - bukaAt > 250 then          -- abaikan tekanan yang sama dengan yang membuka
-          if toko then inputToko(daftar) else
+          if toko then inputToko(daftar) elseif bgs then inputBagasi(daftar) else
           local it = daftar[sel]
           local n = #daftar
           if tekan(TOMBOL_TUTUP) then terbuka = false
@@ -704,8 +977,9 @@ CreateThread(function()
         end
       end
     else
-      dimuat, terbuka, toko = false, false, nil
+      dimuat, terbuka, toko, bgs = false, false, nil, nil
       stok = {}
+      bgsTunda = {}
     end
     Wait(0)
   end
@@ -714,7 +988,7 @@ end)
 -- dipanggil lucky_menu.lua (roda R3, "inventoryhud"): buka inventory pribadi tanpa L1 + D-pad bawah
 function INVENTORY.buka()
   if terbuka or not aktif() or not bisaBuka() then return false end
-  toko = nil
+  toko, bgs = nil, nil
   terbuka, sel, bukaAt, barisAwal, cacheAt = true, 1, GetGameTimer(), 0, -10000
   jumlahBeri = minJumlah(daftarItem()[1])
   return true
