@@ -5,7 +5,7 @@
 --
 -- Pengganti perintah /carry di versi FiveM. Tombol dipilih supaya tidak bentrok dengan yang sudah dipakai:
 -- L1+X (menu admin), L1+SEGITIGA (menu job), L1+D-pad (scoreboard / inventory / angkat tangan / menunjuk),
--- SEGITIGA (aksi job dan bank). L1+KOTAK sebelumnya kosong (KOTAK dipakai inventory hanya saat inventory terbuka).
+-- D-pad KANAN tanpa L1 (aksi job, bank, dealer). L1+KOTAK sebelumnya kosong (KOTAK dipakai inventory hanya saat inventory terbuka).
 --
 -- Cara kerja (pengganti server event sv_carry.lua): pesan "gendong ..." lewat paket "J" ke relay, diteruskan ke teman.
 --   penggendong : minta "gendong 1" -> teman membalas "gendong_ok" -> animasi gendong + ped teman ditempel ke badanmu
