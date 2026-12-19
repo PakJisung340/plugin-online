@@ -54,6 +54,10 @@ local function hidupkan()
 end
 
 local function beriSenjata(nama)
+  if INVENTORY and INVENTORY.bisaBawaSenjata and not INVENTORY.bisaBawaSenjata(nama) then
+    native.notify("tidak bisa bawa lebih dari " .. INVENTORY.maksSenjata() .. " senjata\ninventory senjata penuh")
+    return
+  end
   N.GIVE_WEAPON_TO_PED(me(), native.joaat("weapon_" .. nama), 250, false, true)
 end
 
