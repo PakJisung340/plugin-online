@@ -283,8 +283,39 @@ local function bolehKerja()
 end
 
 ---------------------------------------------------------------- kendaraan kerja
+-- Interior kantor Arcadius (tujuan teleport "Masuk gedung"). Di esx_jobs aslinya interior ini dianggap sudah ada, tapi di PS4 IPL-nya
+-- harus diminta sendiri, kalau tidak pemain jatuh ke ruang kosong. Ganti IPL_KANTOR kalau mau tema kantor lain
+-- (ex_dt1_02_office_01a/b/c = Old Spice, 02a/b/c = Executive, 03a/b/c = Power Broker). Muat SATU saja, jangan semuanya (bertumpuk).
+local IPL_KANTOR = "ex_dt1_02_office_02b"
+local KANTOR_XYZ = { x = -141.1987, y = -620.913, z = 168.8205 }
+local kantorSiap = false
+local function siapkanKantor()
+  pcall(function() N.REQUEST_IPL(IPL_KANTOR) end)
+  pcall(function()
+    local id = N.GET_INTERIOR_AT_COORDS(KANTOR_XYZ.x, KANTOR_XYZ.y, KANTOR_XYZ.z)
+    if id and id ~= 0 then
+      N.PIN_INTERIOR_IN_MEMORY(id)
+      N.REFRESH_INTERIOR(id)
+      if not kantorSiap then kantorSiap = true end
+    end
+  end)
+end
+
 local function pindah(ke)
   local ped = me()
+  -- tujuan di dalam gedung Arcadius: pastikan IPL + interiornya termuat dulu supaya tidak jatuh ke ruang kosong
+  if math.abs(ke.x - KANTOR_XYZ.x) < 40.0 and math.abs(ke.y - KANTOR_XYZ.y) < 40.0 and ke.z > 150.0 then
+    siapkanKantor()
+    for _ = 1, 20 do                    -- tunggu interior siap (maks ~2 detik), lalu lanjut apa pun hasilnya
+      local siap = false
+      pcall(function()
+        local id = N.GET_INTERIOR_AT_COORDS(KANTOR_XYZ.x, KANTOR_XYZ.y, KANTOR_XYZ.z)
+        siap = id and id ~= 0 and ya(N.IS_INTERIOR_READY(id))
+      end)
+      if siap then break end
+      Wait(100)
+    end
+  end
   N.REQUEST_COLLISION_AT_COORD(ke.x + 0.0, ke.y + 0.0, ke.z + 0.0)
   N.SET_ENTITY_COORDS_NO_OFFSET(ped, ke.x + 0.0, ke.y + 0.0, ke.z + 0.0, false, false, false)
 end
@@ -575,6 +606,7 @@ CreateThread(function()
           for _, n in ipairs({ "CS1_02_cf_onmission1", "CS1_02_cf_onmission2", "CS1_02_cf_onmission3", "CS1_02_cf_onmission4",
                                "id2_14_during_door", "id2_14_during1" }) do N.REQUEST_IPL(n) end
         end)
+        siapkanKantor()                     -- kantor Arcadius (Job Center / San Andreas Times)
       end
 
       local d, id = dataJob()
