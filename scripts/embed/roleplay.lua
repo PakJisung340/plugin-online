@@ -252,7 +252,7 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" and d:sub(1, 7) ~= MAGIC .. "U" and d:sub(1, 7) ~= MAGIC .. "d" and d:sub(1, 7) ~= MAGIC .. "k" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" and d:sub(1, 7) ~= MAGIC .. "U" and d:sub(1, 7) ~= MAGIC .. "d" and d:sub(1, 7) ~= MAGIC .. "k" and d:sub(1, 7) ~= MAGIC .. "b" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
@@ -309,6 +309,10 @@ local function receive(now, maxPkt)
         local ok, e = pcall(DUNIA.snapshot, isiMobil)
         if not ok then log("roleplay: DUNIA.snapshot error: " .. tostring(e)) end
       end
+    end
+    if jenis == MAGIC .. "b" and INVENTORY and INVENTORY.bagasiPaket then            -- bagasi kendaraan: balasan / dorongan dari relay
+      local ok, e = pcall(INVENTORY.bagasiPaket, d:sub(8))
+      if not ok then log("roleplay: INVENTORY.bagasiPaket error: " .. tostring(e)) end
     end
     if jenis == MAGIC .. "C" and ROLEPLAY.perintah then ROLEPLAY.perintah(d:sub(8)) end
     if jenis == MAGIC .. "T" and OBROLAN and OBROLAN.terima then OBROLAN.terima(d:sub(8)) end   -- bisik / iklan dari pemain lain
@@ -1190,6 +1194,8 @@ function ROLEPLAY.kirimGerak(payload) if aktif and idPemain then native.udp_send
 -- damage ke pemain lain "<id korban> <p|v> <a> <b> <c>" dan kondisi mobil yang kusetir "<mesin> <bodi> <tangki>"; dipakai pvp.lua
 function ROLEPLAY.kirimDamage(payload) if aktif and idPemain then native.udp_send(MAGIC .. "d" .. idPemain .. " " .. payload) end end
 function ROLEPLAY.kirimKondisi(payload) if aktif and idPemain then native.udp_send(MAGIC .. "k" .. idPemain .. " " .. payload) end end
+-- perintah bagasi kendaraan ke relay (inventory.lua): "v|c <kunci> <seq>" atau "s|t <kunci> <kode> <jumlah> <seq>"
+function ROLEPLAY.kirimBagasi(payload) if aktif and idPemain then native.udp_send(MAGIC .. "b" .. idPemain .. " " .. payload) end end
 function ROLEPLAY.kirimMobil(payload) if aktif and idPemain then native.udp_send(MAGIC .. "U" .. idPemain .. " " .. payload) end end
 function ROLEPLAY.kirimChat(jenis, msg) if aktif and idPemain then native.udp_send(MAGIC .. "T" .. idPemain .. " " .. jenis .. " " .. msg) end end   -- jenis: "b" bisik, "i" iklan
 -- tujuan: ID pemain, "*" (semua pemain), "~" (pemain yang melihatku). Tanpa tujuan: pengirim pesan yang sedang dibalas,
