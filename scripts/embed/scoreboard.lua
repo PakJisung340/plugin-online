@@ -76,12 +76,12 @@ local function kumpulPemain()
   local daftar = {}
   local idSaya = ROLEPLAY.id() and tostring(ROLEPLAY.id()) or nil
   daftar[1] = {
-    nama = ROLEPLAY.nama() or "Warga", id = idSaya or "-", ping = ROLEPLAY.ping(),
+    nama = ROLEPLAY.nama() or "Warga", id = (ROLEPLAY.nomor and ROLEPLAY.nomor()) or idSaya or "-", ping = ROLEPLAY.ping(),
     job = (JOB and JOB.job and JOB.job()) or 0, duty = (JOB and JOB.duty and JOB.duty()) and true or false,
   }
   for _, p in ipairs(ROLEPLAY.papan()) do
     if tostring(p.id) ~= idSaya then
-      daftar[#daftar + 1] = { nama = p.nama, id = tostring(p.id), ping = p.ping, job = p.job, duty = p.duty }
+      daftar[#daftar + 1] = { nama = p.nama, id = p.no or tostring(p.id), ping = p.ping, job = p.job, duty = p.duty }
     end
   end
   -- teman jeda (pause): tandai di kolom ping
