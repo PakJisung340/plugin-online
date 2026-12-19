@@ -39,9 +39,12 @@ end
 
 -- Dipanggil sistem job medis nanti kalau medis sudah sampai dan menolong pemain: dia bangun di tempat.
 -- Belum ada yang memanggilnya. Mengembalikan true kalau pemain memang sedang sekarat.
-function KEMATIAN.tolong()
+-- penuh = true (dipakai menu admin: Heal / Revive): bangun dengan darah penuh, lapar dan haus penuh.
+local tolongPenuh = false
+function KEMATIAN.tolong(penuh)
   if not KEMATIAN.sekarat then return false end
   ditolong = true
+  tolongPenuh = penuh and true or false
   return true
 end
 
@@ -220,8 +223,14 @@ local function sekarat()
     ped = me()
     N.CLEAR_PED_TASKS_IMMEDIATELY(ped)
     bersihkan(ped)
-    N.SET_ENTITY_HEALTH(ped, 100 + math.floor((N.GET_ENTITY_MAX_HEALTH(ped) - 100) / 2))
-    log("kematian: ditolong medis")
+    if tolongPenuh then
+      N.SET_ENTITY_HEALTH(ped, N.GET_ENTITY_MAX_HEALTH(ped))
+      if STATUS and STATUS.isi then STATUS.isi() end
+    else
+      N.SET_ENTITY_HEALTH(ped, 100 + math.floor((N.GET_ENTITY_MAX_HEALTH(ped) - 100) / 2))
+    end
+    log("kematian: ditolong " .. (tolongPenuh and "admin" or "medis"))
+    tolongPenuh = false
     return
   end
   koma()
