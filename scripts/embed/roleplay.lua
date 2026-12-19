@@ -52,6 +52,8 @@ local curMale, curSkin                        -- karakter saat ini (dipakai untu
 local jobAwal, jobNow                         -- {job=,uang=}: dari database PC / nilai terakhir (diatur job.lua)
 local statusAwal, statusNow                   -- {lapar=,haus=}: dari database PC / nilai terakhir
 local invAwal, invNow                         -- inventory {kode=jumlah}: dari database PC / nilai terakhir (diatur inventory.lua)
+local senjataAwal, senjataNow                 -- senjata yang dibawa {kode pendek=peluru}, mis. pistol=120: dari database PC / nilai terakhir (diatur inventory.lua)
+local karakterSiap = false                    -- true setelah model + skin karakter terpasang (senjata baru boleh dipulihkan / dipantau)
 local bankAwal, bankNow                       -- saldo bank (angka): dari database PC / nilai terakhir (diatur bank.lua)
 local kendAwal, kendNow                       -- kendaraan milik pemain { {model=,plat=,warna=}, ... }: dari database PC / nilai terakhir (diatur vehicleshop.lua)
 local idPemain
@@ -828,6 +830,8 @@ local function disableStory()
       for _, c in ipairs(KONTROL_WHEEL) do N.DISABLE_CONTROL_ACTION(0, c, true) end
       N.HIDE_HUD_COMPONENT_THIS_FRAME(19)      -- wheel senjata
       N.HIDE_HUD_COMPONENT_THIS_FRAME(20)
+      N.HIDE_HUD_COMPONENT_THIS_FRAME(2)       -- ikon senjata + tulisan peluru bawaan GTA V (pojok kanan atas)
+      N.DISPLAY_AMMO_THIS_FRAME(false)
       N.SET_USER_RADIO_CONTROL_ENABLED(false)  -- wheel dan tombol ganti radio
       -- interaction menu (trackpad, tap maupun tahan): matikan di semua grup input
       for g = 0, 2 do
@@ -924,6 +928,15 @@ local function encodeSkin(male, v)
     for k, n in pairs(invNow) do if n > 0 and k:match("^[a-z0-9]+$") then kode[#kode+1] = k end end
     table.sort(kode)
     for _, k in ipairs(kode) do out[#out+1] = "inv_" .. k .. "=" .. math.min(invNow[k], 9999) end
+  end
+  if senjataNow then                                               -- senjata: satu baris "wp_<nama>=<peluru>" per senjata (maks 3)
+    local kode = {}
+    for k in pairs(senjataNow) do if k:match("^[a-z0-9_]+$") then kode[#kode+1] = k end end
+    table.sort(kode)
+    for i, k in ipairs(kode) do
+      if i > 3 then break end
+      out[#out+1] = "wp_" .. k .. "=" .. math.max(0, math.min(math.floor(senjataNow[k]), 9999))
+    end
   end
   return table.concat(out, "\n")
 end
@@ -1044,6 +1057,12 @@ local function bacaInv(d)
   return t
 end
 
+local function bacaSenjata(d)
+  local t = {}
+  if d then for k, n in d:gmatch("\nwp_([a-z0-9_]+)=(%d+)") do t[k] = math.min(tonumber(n), 9999) end end
+  return t
+end
+
 local function bacaJob(d)
   local j = d and tonumber(d:match("\njob=(%d+)"))
   local u = d and tonumber(d:match("\nuang=(%d+)"))
@@ -1086,6 +1105,15 @@ function ROLEPLAY.simpanBank(saldo)
   native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. encodeSkin(curMale, curSkin))
 end
 function ROLEPLAY.invAwal() return invAwal end
+function ROLEPLAY.senjataAwal() return senjataAwal or {} end
+function ROLEPLAY.siap() return karakterSiap end
+-- simpan senjata yang dibawa ke database PC (satu paket "W" bersama data karakter); dipanggil inventory.lua tiap berubah
+function ROLEPLAY.simpanSenjata(t)
+  senjataNow = {}
+  for k, n in pairs(t or {}) do senjataNow[k] = n end
+  if not (aktif and curSkin and idPemain) then return end
+  native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. encodeSkin(curMale, curSkin))
+end
 -- simpan inventory ke database PC (satu paket "W" bersama data karakter); dipanggil inventory.lua tiap isi berubah
 function ROLEPLAY.simpanInv(stok)
   invNow = {}
@@ -1132,6 +1160,8 @@ local function loadSkin(id)
     statusAwal = bacaStatus(data)
     jobAwal = bacaJob(data)
     invAwal = bacaInv(data)
+    senjataAwal = bacaSenjata(data)
+    senjataNow = senjataAwal             -- supaya simpan karakter sebelum senjata dipulihkan tidak menghapus daftarnya
     bankAwal = bacaBank(data)
     kendAwal = bacaKend(data)
     kendNow = kendAwal                   -- supaya simpan karakter sebelum vehicleshop.lua jalan tidak menghapus kendaraan
@@ -1142,6 +1172,7 @@ local function loadSkin(id)
   end
   -- tidak ada di players.json = pemain baru. Cadangan di PS4 sengaja diabaikan.
   namaPemain, statusAwal, jobAwal, jobNow, invAwal, invNow, bankAwal, bankNow, kendAwal, kendNow = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+  senjataAwal, senjataNow = nil, nil
   return true
 end
 
@@ -1356,6 +1387,7 @@ local function keStoryMode()
   langkah("1 lapor ke relay")
   if idPemain then pcall(native.udp_send, MAGIC .. (afk and "F" or "Z") .. idPemain) end   -- relay melepas slot dan memberi tahu teman
   aktif = false                              -- hentikan loop milik roleplay.lua sendiri
+  karakterSiap = false
   sedangKeluar = true                        -- script lain masih melihat aktif() = true (tidak membersihkan apa pun)
   langkah("2 mic dan radio")
   pcall(native.micaktif, false)
@@ -1483,6 +1515,7 @@ CreateThread(function()
     return
   end
   curMale, curSkin = male, skin
+  karakterSiap = false
   aktif = true
   native.micaktif(true)
   mulaiMain = GetGameTimer()
@@ -1504,6 +1537,7 @@ CreateThread(function()
       saveSkin(id, male, skin)
     end
   end
+  karakterSiap = true                        -- model + skin sudah terpasang: senjata tersimpan boleh dipulihkan
   jagaNamaPause()
   disableStory()
   mulaiTanpaPause()
