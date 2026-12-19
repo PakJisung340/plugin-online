@@ -207,6 +207,7 @@ end
 -- hapus entitas lewat pointer (fn: "DELETE_PED", "DELETE_VEHICLE", "DELETE_OBJECT")
 local function hapusEntitas(e, fn)
   if ada(e) then
+    if fn == "DELETE_VEHICLE" and DUNIA and DUNIA.lepasEntitas then DUNIA.lepasEntitas(e) end
     N.SET_ENTITY_AS_MISSION_ENTITY(e, true, true)
     native.poke(buf, "i32", e)
     N[fn](buf)
@@ -796,6 +797,7 @@ end
 
 local function aksiSita(v)
   if milikTeman(v) then lapor("kendaraan milik pemain lain tidak bisa disita"); return end
+  if DUNIA and DUNIA.tercatat and DUNIA.tercatat(v) then lapor("kendaraan pribadi tidak bisa disita"); return end   -- mobil pribadi tercatat di dunia
   if not progres("Menyita kendaraan...", 8000, "mini@repair", "fixing_a_ped") then return end
   if v == muatan then muatan = nil end
   hapusEntitas(v, "DELETE_VEHICLE")
