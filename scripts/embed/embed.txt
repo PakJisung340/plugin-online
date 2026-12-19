@@ -4,6 +4,7 @@ notif.lua
 hud.lua
 roleplay.lua
 scoreboard.lua
+obrolan.lua
 status.lua
 ikon_item.lua
 inventory.lua
