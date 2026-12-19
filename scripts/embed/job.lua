@@ -354,6 +354,14 @@ local function hapusKendaraan()
   kendaraanKerja = nil
 end
 
+-- Kendaraan dinas (diambil di markas job) yang masih ada. Dipakai roleplay.lua: sapuan CLEAR_AREA_OF_VEHICLES tiap 2 detik
+-- ikut menghapus mobil kosong, jadi kendaraan dinas HILANG begitu pemain turun. Sapuan dilewati kalau ada kendaraan dinas di dekat sini.
+function JOB.kendaraanDinas()
+  local t = {}
+  if ada(kendaraanKerja) then t[#t + 1] = kendaraanKerja end
+  return t
+end
+
 -- k = { model, nama }; titik (opsional) = { x, y, z, h } untuk helikopter di helipad
 local function ambilKendaraan(j, k, titik)
   local model = muatModel(k[1])
