@@ -39,7 +39,7 @@ local ZONA_UMUM = {
 }
 
 ---------------------------------------------------------------- seragam kerja (skin_male / skin_female dari esx_jobs.sql)
--- Dipasang otomatis saat duty ON (Reporter: saat job dipilih), dilepas saat duty OFF / ganti job. Hanya tampilan sementara: tidak ikut tersimpan
+-- Dipasang otomatis saat duty ON di ruang ganti (Reporter juga: duty-nya hanya untuk seragam + kendaraan), dilepas saat duty OFF / ganti job. Hanya tampilan sementara: tidak ikut tersimpan
 -- ke karakter (roleplay.lua: ROLEPLAY.pasangSeragam). Kunci sama dengan menu karakter; -1 = tanpa topi / kacamata.
 -- esx_jobs.sql hanya berisi seragam tailor, slaughterer, dan miner (miner wanita kosong). Job lain ('{}' di SQL) memakai pakaian job lain di bawah;
 -- ganti angkanya di sini kalau mau pakaian khusus.
@@ -586,8 +586,8 @@ CreateThread(function()
       end
       terakhirJob, terakhirDuty = id, duty
 
-      -- duty ON (Reporter: job dipilih) -> seragam dipasang + kendaraan dinas dimuat otomatis; duty OFF / ganti job -> seragam dilepas
-      local kerjaId = (d and (d.tanpaDuty or duty)) and id or nil
+      -- duty ON di ruang ganti (bukan saat job dipilih di Job Center) -> seragam dipasang + kendaraan dinas dimuat otomatis; duty OFF / ganti job -> seragam dilepas
+      local kerjaId = (d and duty) and id or nil
       if kerjaId ~= terakhirKerja then
         if terakhirKerja and ROLEPLAY.lepasSeragam then ROLEPLAY.lepasSeragam() end
         terakhirKerja = kerjaId
