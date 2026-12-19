@@ -363,6 +363,36 @@ int plat_write_file(const char *path, const char *data, size_t len)
 }
 
 
+/* Paket DLC hasil unduhan dari relay. Path tetap: ROLEPLAY_LOG_DIR/dlc/<nama>/dlc.rpf */
+int plat_simpan_dlc(const char *nama, const char *data, size_t len)
+{
+    char dir[160], path[192];
+    FILE *f;
+    snprintf(dir, sizeof dir, ROLEPLAY_LOG_DIR "/dlc/%s", nama);
+    shv_mkdir("/data/GoldHEN", 0777);
+    shv_mkdir(ROLEPLAY_LOG_DIR, 0777);
+    shv_mkdir(ROLEPLAY_LOG_DIR "/dlc", 0777);
+    shv_mkdir(dir, 0777);
+    snprintf(path, sizeof path, "%s/dlc.rpf", dir);
+    f = fopen(path, "wb");
+    if (!f) return -1;
+    if (len && fwrite(data, 1, len, f) != len) { fclose(f); return -1; }
+    fclose(f);
+    return 0;
+}
+
+int plat_ada_dlc(const char *nama)
+{
+    char path[192];
+    FILE *f;
+    snprintf(path, sizeof path, ROLEPLAY_LOG_DIR "/dlc/%s/dlc.rpf", nama);
+    f = fopen(path, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+
+
 /* Daftar nama modul yang sedang dimuat (untuk memeriksa PRX asing di sesi Roleplay). */
 int plat_module_names(char *out, size_t n)
 {
