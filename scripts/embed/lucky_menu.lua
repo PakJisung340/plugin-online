@@ -91,11 +91,12 @@ local IDX64 = {}
 for i = 1, #ALFABET do IDX64[ALFABET:sub(i, i)] = i - 1 end
 local cacheIkon = {}
 
-local function muatIkon(nama)
-  local c = cacheIkon[nama]
+local function muatIkon(nama, tingkat)
+  local d, tg = RECTB.data(IKON_MENU and IKON_MENU[nama], tingkat)
+  if not d then return nil end
+  local key = nama .. "|" .. tg
+  local c = cacheIkon[key]
   if c ~= nil then return c or nil end
-  local d = IKON_MENU and IKON_MENU[nama]
-  if not d then cacheIkon[nama] = false; return nil end
   local pal = {}
   for i = 1, #d[3], 6 do
     pal[#pal + 1] = { tonumber(d[3]:sub(i, i + 1), 16), tonumber(d[3]:sub(i + 2, i + 3), 16), tonumber(d[3]:sub(i + 4, i + 5), 16) }
@@ -108,7 +109,7 @@ local function muatIkon(nama)
       c[#c + 1] = { IDX64[s:sub(i, i)], IDX64[s:sub(i + 1, i + 1)], IDX64[s:sub(i + 2, i + 2)], IDX64[s:sub(i + 3, i + 3)], w[1], w[2], w[3] }
     end
   end
-  cacheIkon[nama] = c
+  cacheIkon[key] = c
   return c
 end
 
@@ -137,8 +138,11 @@ local function teksKartu(str, x, y, skala, r, g, b, kiri)
   N.END_TEXT_COMMAND_DISPLAY_TEXT(x, y)
 end
 
-local function gambarIkon(nama, cx, cy, tw, th)
-  local ik = muatIkon(nama)
+-- tingkat detail ikon (k/t/s/b) diisi gambarRoda() tiap frame sesuai sisa jatah DRAW_RECT (lihat rectbudget.lua)
+local tierUmum, tierSorot = "t", "t"
+
+local function gambarIkon(nama, cx, cy, tw, th, tingkat)
+  local ik = muatIkon(nama, tingkat)
   if not ik then return end
   local gw, gh = ik[1], ik[2]
   local sy = math.min(th * 0.80 / gh, tw * 0.80 * ASPECT / gw)   -- tinggi satu petak (satuan layar)
@@ -157,7 +161,7 @@ local function gambarTile(cx, cy, tw, th, it, hover)
   local c = hover and WARNA_HOVER or WARNA_TILE
   rectC(cx, cy, tw, th, 22, 28, 36, 170)                                                    -- alas gelap (ikon terang terlihat jelas)
   rectC(cx, cy, tw, th, c[1], c[2], c[3], c[4])
-  if it.ikon then gambarIkon(it.ikon, cx, cy, tw, th)
+  if it.ikon then gambarIkon(it.ikon, cx, cy, tw, th, hover and tierSorot or tierUmum)
   else teks(string.upper(it.nama), cx, cy - 0.013, 0.30, 255) end
 end
 
@@ -809,6 +813,13 @@ local function irisanDariStik(n, sx, sy)
 end
 
 local function gambarRoda(m, cincin, sel)
+  -- jatah kotak: PS4 membuang DRAW_RECT setelah ~400 per frame. Tile yang disorot dapat ikon paling tajam, sisanya berbagi rata.
+  local nTile = 0
+  for _, rg in ipairs(m.ring) do nTile = nTile + #rg.item end
+  local sisaKotak = RECTB.anggaran(12 + 3 * nTile)
+  local jatahSorot = math.min(RECTB.NOMINAL_MENU.b, math.max(RECTB.NOMINAL_MENU.t, math.floor(sisaKotak * 0.4)))
+  tierSorot = RECTB.terbesar(jatahSorot, RECTB.NOMINAL_MENU, "b")
+  tierUmum = RECTB.rata(math.max(nTile - 1, 1), sisaKotak - RECTB.NOMINAL_MENU[tierSorot], RECTB.NOMINAL_MENU, "s")
   teks(m.judul, 0.5, 0.455, 0.36, 200, 220, 255)
   local it = m.ring[cincin].item[sel[cincin]]
   if it then teks(it.nama, 0.5, 0.49, 0.46, 255) end
