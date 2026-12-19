@@ -226,29 +226,26 @@ CreateThread(function()
   end
 end)
 
--- terima: terapkan ke ped teman. Dicek ulang bila ped dibuat ulang, atau animasinya terhapus tugas lain.
-local tPed, tPincang, tAngkat, tTunjuk = nil, false, false, false
-local tCekPincang, tCekAnim = 0, 0
+-- terima: terapkan ke ped SEMUA pemain lain (status per pemain di st[id]). Dicek ulang bila ped dibuat ulang,
+-- atau animasinya terhapus tugas lain.
+local st = {}
 
-local function temanReset(ped)
+local function temanReset(ped, S)
   if ped and ya(N.DOES_ENTITY_EXIST(ped)) then
-    if tPincang then N.RESET_PED_MOVEMENT_CLIPSET(ped, 0.0) end
-    if tAngkat then N.STOP_ANIM_TASK(ped, DICT_ANGKAT, ANIM_ANGKAT, 1.0) end
-    if tTunjuk then
+    if S.pincang then N.RESET_PED_MOVEMENT_CLIPSET(ped, 0.0) end
+    if S.angkat then N.STOP_ANIM_TASK(ped, DICT_ANGKAT, ANIM_ANGKAT, 1.0) end
+    if S.tunjuk then
       N.REQUEST_TASK_MOVE_NETWORK_STATE_TRANSITION(ped, "Stop")
       N.CLEAR_PED_SECONDARY_TASK(ped)
       N.SET_PED_CONFIG_FLAG(ped, 36, false)
     end
   end
-  tPincang, tAngkat, tTunjuk = false, false, false
+  S.pincang, S.angkat, S.tunjuk = false, false, false
 end
 
-CreateThread(function()
-  while true do
-    local ped = aktif() and ROLEPLAY.pedTeman and ROLEPLAY.pedTeman() or nil
-    local raw = ped and ROLEPLAY.gerakTeman and ROLEPLAY.gerakTeman() or nil
-    if ped ~= tPed then                       -- ped baru / hilang: status lama tidak berlaku lagi
-      tPed, tPincang, tAngkat, tTunjuk = ped, false, false, false
+local function proses(S, ped, raw)
+    if ped ~= S.ped then                       -- ped baru / hilang: status lama tidak berlaku lagi
+      S.ped, S.pincang, S.angkat, S.tunjuk = ped, false, false, false
     end
     local p, a, t, pitch, head, blok = 0, 0, 0, 50, 50, 0
     if raw then
@@ -261,55 +258,74 @@ CreateThread(function()
       if dimobil then a, t = 0, 0 end
 
       -- pincang
-      if p == 1 and (not tPincang or now - tCekPincang >= 2000) then
-        if not tPincang then
+      if p == 1 and (not S.pincang or now - S.cekPincang >= 2000) then
+        if not S.pincang then
           N.REQUEST_ANIM_SET(SET_PINCANG)
-          if ya(N.HAS_ANIM_SET_LOADED(SET_PINCANG)) then tPincang = true end
+          if ya(N.HAS_ANIM_SET_LOADED(SET_PINCANG)) then S.pincang = true end
         end
-        if tPincang then tCekPincang = now; N.SET_PED_MOVEMENT_CLIPSET(ped, SET_PINCANG, 1.0) end
-      elseif p == 0 and tPincang then
-        tPincang = false
+        if S.pincang then S.cekPincang = now; N.SET_PED_MOVEMENT_CLIPSET(ped, SET_PINCANG, 1.0) end
+      elseif p == 0 and S.pincang then
+        S.pincang = false
         N.RESET_PED_MOVEMENT_CLIPSET(ped, 0.0)
       end
 
       -- angkat tangan
       if a == 1 then
-        if not tAngkat or now - tCekAnim >= 500 then
-          tCekAnim = now
+        if not S.angkat or now - S.cekAnim >= 500 then
+          S.cekAnim = now
           if not ya(N.IS_ENTITY_PLAYING_ANIM(ped, DICT_ANGKAT, ANIM_ANGKAT, 3)) and muatAnim(DICT_ANGKAT) then
             N.TASK_PLAY_ANIM(ped, DICT_ANGKAT, ANIM_ANGKAT, 8.0, 8.0, -1, 50, 0.0, false, false, false)
           end
-          tAngkat = true
+          S.angkat = true
         end
-      elseif tAngkat then
-        tAngkat = false
+      elseif S.angkat then
+        S.angkat = false
         N.STOP_ANIM_TASK(ped, DICT_ANGKAT, ANIM_ANGKAT, 1.0)
       end
 
       -- menunjuk
       if t == 1 then
-        if not tTunjuk or not ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) then
+        if not S.tunjuk or not ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) then
           if muatAnim(DICT_TUNJUK) then
             N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, false, true, true, true)
             N.SET_PED_CONFIG_FLAG(ped, 36, true)
             N.TASK_MOVE_NETWORK_BY_NAME(ped, "task_mp_pointing", 0.5, false, DICT_TUNJUK, 24)
             N.REMOVE_ANIM_DICT(DICT_TUNJUK)
-            tTunjuk = true
+            S.tunjuk = true
           end
         end
-        if tTunjuk and ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) then
+        if S.tunjuk and ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped)) then
           N.SET_TASK_MOVE_NETWORK_SIGNAL_FLOAT(ped, "Pitch", pitch / 100.0)
           N.SET_TASK_MOVE_NETWORK_SIGNAL_FLOAT(ped, "Heading", (head / 100.0) * -1.0 + 1.0)
           N.SET_TASK_MOVE_NETWORK_SIGNAL_BOOL(ped, "isBlocked", blok == 1)
           N.SET_TASK_MOVE_NETWORK_SIGNAL_BOOL(ped, "isFirstPerson", false)
         end
-      elseif tTunjuk then
-        tTunjuk = false
+      elseif S.tunjuk then
+        S.tunjuk = false
         N.REQUEST_TASK_MOVE_NETWORK_STATE_TRANSITION(ped, "Stop")
         N.CLEAR_PED_SECONDARY_TASK(ped)
         N.SET_PED_CONFIG_FLAG(ped, 36, false)
         N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, true, true, true, true)
       end
+    end
+end
+
+CreateThread(function()
+  while true do
+    local semua = aktif() and ROLEPLAY.semua and ROLEPLAY.semua() or nil
+    if semua then
+      for id, P in pairs(semua) do
+        local ped = P.ped and ya(N.DOES_ENTITY_EXIST(P.ped)) and P.ped or nil
+        local S = st[id]
+        if not S then
+          S = { ped = nil, pincang = false, angkat = false, tunjuk = false, cekPincang = 0, cekAnim = 0 }
+          st[id] = S
+        end
+        proses(S, ped, P.gerakRaw)
+      end
+    end
+    for id, S in pairs(st) do                          -- pemain sudah hilang: bersihkan sisa animasinya
+      if not (semua and semua[id]) then temanReset(S.ped, S); st[id] = nil end
     end
     Wait(0)
   end
