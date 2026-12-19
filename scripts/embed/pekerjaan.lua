@@ -245,7 +245,7 @@ local function ada(e) return e ~= nil and e ~= 0 and ya(N.DOES_ENTITY_EXIST(e)) 
 local function me() return N.PLAYER_PED_ID() end
 local function lapor(s) native.notify(s) end
 -- jejak crash: satu baris ke roleplay.log SEBELUM native berisiko, supaya baris terakhir sebelum game mati menunjuk penyebabnya
-local function jejak(t) if type(log) == "function" then pcall(log, "pekerjaan: " .. t) end end
+local function jejak(t) if type(log) == "function" then pcall(log, "roleplay: pekerjaan: " .. t) end end
 local function jarak(ax, ay, az, bx, by, bz) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2 + (az - bz) ^ 2) end
 pcall(function() math.randomseed(GetGameTimer()) end)
 
