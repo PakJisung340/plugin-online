@@ -164,7 +164,8 @@ function AKSI.tekan()
   if KEMATIAN and KEMATIAN.sekarat then return false end                    -- sekarat: kanan = sinyal medis
   if ya(N.IS_PAUSE_MENU_ACTIVE()) then return false end
   for _, m in ipairs({ { INVENTORY, "terbuka" }, { JISUNG_ADMIN, "terbuka" }, { OBROLAN, "sibuk" },
-                       { BANK, "terbuka" }, { VEHICLESHOP, "terbuka" }, { GARASI, "terbuka" }, { JOB, "menuTerbuka" } }) do
+                       { BANK, "terbuka" }, { VEHICLESHOP, "terbuka" }, { GARASI, "terbuka" }, { JOB, "menuTerbuka" },
+                       { LUCKY_MENU, "terbuka" } }) do
     local t = m[1]
     if t and t[m[2]] and t[m[2]]() then return false end
   end
