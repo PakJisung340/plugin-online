@@ -754,7 +754,7 @@ end
 local SCRIPT_ATM_TOKO = { "atm_trigger" }
 local SCRIPT_DIAGNOSA = { "atm_trigger", "shop_controller", "clothes_shop_sp", "clothes_shop_mp", "gunclub_shop", "carmod_shop" }
 local MODEL_ATM = { "prop_atm_01", "prop_atm_02", "prop_atm_03", "prop_fleeca_atm" }
-local KONTROL_ATM_TOKO = { 38, 51, 52 }
+local KONTROL_ATM_TOKO = { 38, 51, 52, 175, 190 }   -- 175/190 = D-pad kanan (prompt beli toko bawaan). job.lua membaca IS_DISABLED_CONTROL_*, jadi Warung Umum tetap jalan
 local RADIUS_ATM, RADIUS_TOKO = 2.2, 10.0
 local TOKO_BAWAAN = {   -- minimarket 24/7, LTD, dan Rob's Liquor: { x, y, z }
   { 25.7, -1347.3, 29.5 }, { -47.0, -1757.5, 29.4 }, { -707.4, -914.3, 19.2 }, { 373.9, 326.9, 103.6 },
@@ -796,6 +796,7 @@ local function matikanAtmToko()
       end
       if dekat then
         for _, c in ipairs(KONTROL_ATM_TOKO) do N.DISABLE_CONTROL_ACTION(0, c, true) end
+        N.CLEAR_HELP(true)                                  -- hapus tulisan "tekan D-pad kanan" dari toko bawaan
       end
       Wait(0)
     end
