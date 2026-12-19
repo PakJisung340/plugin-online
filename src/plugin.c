@@ -17,6 +17,7 @@
 #include "shv_core.h"
 #include "shv_lua.h"
 #include "mic.h"
+#include "voice.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -206,6 +207,7 @@ static void *init_thread(void *arg)
     plat_log(line);
     plat_notify("Roleplay aktif\nCoded by Said Awali");
     mic_start();
+    voice_start();
 
     /* Pengawas: hook baru dipanggil setelah game masuk dunia (bukan saat loading), jadi tunggu cukup lama
      * sebelum curiga. 120 detik terlalu pendek dan memicu peringatan palsu. */
@@ -241,6 +243,7 @@ int attr_public plugin_unload(int argc, const char *argv[])
 {
     (void)argc; (void)argv;
     mic_stop();
+    voice_stop();
     shv_unhook_all();
     shv_lua_shutdown();
     return 0;
