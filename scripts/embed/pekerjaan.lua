@@ -27,7 +27,29 @@ local N = Native
 local JARAK_GAMBAR = 120.0       -- zona digambar dalam jarak ini
 local JARAK_ANTAR  = 25.0        -- kendaraan kerja harus sedekat ini dari titik antar (di luar radius zona)
 local CEK_BLIP_MS  = 3000        -- blip dipasang ulang kalau hilang
-local DICT_KERJA, ANIM_KERJA = "missheistdockssetup1clipboard@base", "base"
+-- Animasi kerja tiap job (kunci = id job). default = dipakai semua langkah job itu; ["label zona"] = animasi khusus langkah tertentu.
+-- { skenario = "NAMA" } = skenario bawaan game (props ikut muncul otomatis); { "dict", "anim", flag } = klip animasi biasa (49 = berulang, badan atas).
+-- Job tanpa entri (atau animasi gagal dimuat) memakai ANIM_CADANGAN. Nelayan memancing dari atas perahu, jadi animasinya hanya
+-- terlihat kalau kamu berdiri di darat (zona kerja di kendaraan memang tidak memutar animasi).
+local ANIM_CADANGAN = { "missheistdockssetup1clipboard@base", "base", 49 }
+local ANIMASI = {
+  [6]  = { default = { skenario = "WORLD_HUMAN_HAMMERING" },                          -- Penebang Kayu: mengayun palu/kapak
+           ["mengemas papan"] = { "mini@repair", "fixing_a_player", 49 } },
+  [7]  = { default = { skenario = "WORLD_HUMAN_STAND_FISHING" } },                    -- Nelayan: memegang joran
+  [8]  = { default = { skenario = "WORLD_HUMAN_CONST_DRILL" },                        -- Penambang: bor / palu pecah batu
+           ["mencuci batu"]  = { skenario = "WORLD_HUMAN_BUM_WASH" },
+           ["melebur batu"]  = { skenario = "WORLD_HUMAN_WELDING" } },
+  [9]  = { default = { "timetable@gardener@filling_can", "gar_ig_5_filling_can", 49 } },   -- Pengolah Minyak: mengisi / menuang
+  [10] = { default = { skenario = "WORLD_HUMAN_PAPARAZZI" } },                        -- Reporter: kamera
+  [11] = { default = { skenario = "WORLD_HUMAN_GARDENER_PLANT" },                     -- Tukang Jagal: membungkuk menangkap ayam
+           ["memotong ayam"] = { "mini@repair", "fixing_a_player", 49 },
+           ["mengemas ayam"] = { "missheistdockssetup1clipboard@base", "base", 49 } },
+  [12] = { default = { "timetable@maid@cleaning_surface@base", "base", 49 } },        -- Penjahit: tangan bekerja di meja kain
+}
+local function animasiKerja(idJob, label)
+  local t = ANIMASI[idJob]
+  return (t and (t[label] or t.default)) or ANIM_CADANGAN
+end
 
 -- gedung San Andreas Times: pintu keluar dan loket Job Center kedua (esx_joblisting Config.Zones). Pintu MASUK ada di Galileo, yang
 -- sekarang titik Job Center utama (job.lua): pilih "Masuk gedung San Andreas Times" di menunya.
@@ -518,8 +540,22 @@ local function kerja(d, zn)
   if ya(N.IS_PED_IN_ANY_VEHICLE(ped, false)) and not zn.diKendaraan then lapor("kamu harus berjalan kaki\nuntuk bekerja"); return end
   sibuk = true
   if zn.gps then N.SET_NEW_WAYPOINT(zn.gps.x + 0.0, zn.gps.y + 0.0) end   -- langkah berikutnya
-  local main = not ya(N.IS_PED_IN_ANY_VEHICLE(ped, false)) and muatAnim(DICT_KERJA)
-  if main then N.TASK_PLAY_ANIM(ped, DICT_KERJA, ANIM_KERJA, 8.0, -8.0, -1, 49, 0.0, false, false, false) end
+  local _, idJob = dataJob()
+  local def = animasiKerja(idJob, zn.label)
+  local main, skenario = false, def.skenario ~= nil
+  if not ya(N.IS_PED_IN_ANY_VEHICLE(ped, false)) then
+    if skenario then
+      N.CLEAR_PED_TASKS(ped)
+      N.TASK_START_SCENARIO_IN_PLACE(ped, def.skenario, 0, true)
+      main = true
+    elseif muatAnim(def[1]) then
+      N.TASK_PLAY_ANIM(ped, def[1], def[2], 8.0, -8.0, -1, def[3] or 49, 0.0, false, false, false)
+      main = true
+    elseif muatAnim(ANIM_CADANGAN[1]) then       -- animasi job gagal dimuat: pakai clipboard
+      N.TASK_PLAY_ANIM(ped, ANIM_CADANGAN[1], ANIM_CADANGAN[2], 8.0, -8.0, -1, ANIM_CADANGAN[3], 0.0, false, false, false)
+      main = true
+    end
+  end
   local cek = function()
     if not bolehKerja() then return false end
     return didalamZona(zn) and (zn.diKendaraan or not ya(N.IS_PED_IN_ANY_VEHICLE(me(), false)))
@@ -529,7 +565,9 @@ local function kerja(d, zn)
     local ok, pesan = siklusKerja(zn)
     if not ok then lapor(pesan); break end
   end
-  if main then N.CLEAR_PED_TASKS(me()) end
+  if main then
+    if skenario then N.CLEAR_PED_TASKS_IMMEDIATELY(me()) else N.CLEAR_PED_TASKS(me()) end   -- skenario: props ikut hilang
+  end
   sibuk = false
 end
 
