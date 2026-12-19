@@ -615,9 +615,10 @@ local function spawnRoleplay(model, pos, tunda)
 end
 
 ---------------------------------------------------------------- bersihkan isi story mode
--- ikon toko yang tetap tampil: pakaian, pangkas rambut, tato, senjata, bengkel, topeng
+-- ikon toko yang tetap tampil: pakaian, pangkas rambut, tato, senjata, topeng
+-- (Los Santos Customs, sprite 72, dihapus dari peta: tidak ada di daftar ini sehingga ikut disembunyikan hideBlips)
 -- (ikon minimarket bawaan GTA, sprite 52, dihapus: yang tampil hanya Warung Umum buatan job.lua, yang masuk BLIP_AMAN)
-local TOKO = { [71]=true, [72]=true, [73]=true, [75]=true, [110]=true, [362]=true }
+local TOKO = { [71]=true, [73]=true, [75]=true, [110]=true, [362]=true }
 local BIARKAN = { [4]=true, [6]=true, [8]=true }      -- utara, pemain, waypoint
 local SCRIPT_STORY = { "mission_triggerer_a", "mission_triggerer_b", "mission_triggerer_c",
   "mission_triggerer_d", "savegame_bed", "autosave_controller" }
