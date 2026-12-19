@@ -1007,9 +1007,32 @@ terapkanSkinTeman = function(p, model, raw)
   applySkin(v, p)
 end
 
-local function kirimSkin()
-  if aktif and idPemain and curSkin then native.udp_send(MAGIC .. "V" .. idPemain .. " " .. ringkasSkin(curMale, curSkin)) end
+-- Seragam kerja (pekerjaan.lua): penimpa tampilan SEMENTARA di atas karakter. curSkin tetap pakaian aslinya, jadi yang disimpan ke PC
+-- (encodeSkin) tidak pernah berisi seragam; pemain lain melihat seragam lewat kirimSkin().
+local seragam
+local function skinEfektif()
+  if not (curSkin and seragam) then return curSkin end
+  local v = {}
+  for k, x in pairs(curSkin) do v[k] = x end
+  for k, x in pairs(seragam[curMale and "m" or "f"] or {}) do v[k] = x end
+  return v
 end
+
+local function kirimSkin()
+  if aktif and idPemain and curSkin then native.udp_send(MAGIC .. "V" .. idPemain .. " " .. ringkasSkin(curMale, skinEfektif())) end
+end
+
+-- t = { m = {kunci = nilai}, f = {...} } atau nil (lepas). Dipanggil pekerjaan.lua saat duty ON / OFF.
+function ROLEPLAY.pasangSeragam(t)
+  seragam = t
+  if not (aktif and curSkin) then return end
+  local m = signed(N.GET_ENTITY_MODEL(N.PLAYER_PED_ID()) & 0xFFFFFFFF)
+  if m ~= signed(MODEL_PRIA) and m ~= signed(MODEL_WANITA) then return end     -- bukan karakter freemode
+  applySkin(skinEfektif())
+  kirimSkin()
+end
+function ROLEPLAY.lepasSeragam() ROLEPLAY.pasangSeragam(nil) end
+function ROLEPLAY.berseragam() return seragam ~= nil end
 
 ---------------------------------------------------------------- database pemain di PC
 -- kirim lalu tunggu balasan; diulang karena UDP bisa hilang
@@ -1438,7 +1461,7 @@ local function keStoryMode()
       if P.veh and exists(P.veh) and N.GET_VEHICLE_PED_IS_IN(me, false) == P.veh then N.CLEAR_PED_TASKS_IMMEDIATELY(me) end
     end
     for _, P in pairs(pemain) do dropPed(P); dropVeh(P) end
-    pemain = {}; terdekat = nil
+    pemain = {}; terdekat = nil; seragam = nil
   end)
   pcall(native.udp_close)
   pcall(native.notify, "roleplay: " .. alasan .. "\nkembali ke story mode")
@@ -1566,7 +1589,7 @@ CreateThread(function()
   else
     model = male and MODEL_PRIA or MODEL_WANITA
     spawnRoleplay(model, loadPos(), true)    -- layar tetap hitam sampai karakter terpasang
-    applySkin(skin)
+    applySkin(skinEfektif() or skin)
     layarSelesai()
     if not namaPemain then                   -- karakter lama yang belum punya nama
       namaPemain = inputNama()
