@@ -7,6 +7,8 @@
 -- Tombol sengaja tidak bentrok dengan yang sudah dipakai: L1+X (menu admin), L1+D-pad atas (scoreboard),
 -- L1+SEGITIGA (menu job), D-pad kanan tanpa L1 (aksi job, bank, dealer; saat sekarat = sinyal ke medis).
 -- Sinkron: status ketiganya dikirim ke relay (paket "G") dan diterapkan ke ped teman di layar masing-masing.
+--   Gerak mulut  : otomatis saat push-to-talk (klik trackpad kanan) ditahan; dikirim di paket "G" yang sama (field ke-7),
+--                  jadi hanya pemain yang dekat (yang menerima "G") yang melihat mulut karakter bergerak.
 -- Relay.py harus versi yang meneruskan paket "G"; relay lama tetap jalan, hanya animasi teman tidak terlihat.
 
 local N = Native
@@ -21,6 +23,12 @@ local SET_PINCANG   = "move_m@injured"
 local DICT_ANGKAT   = "missminuteman_1ig_2"
 local ANIM_ANGKAT   = "handsup_enter"
 local DICT_TUNJUK   = "anim@mp_point"
+local DICT_MULUT    = "mp_facial"
+local ANIM_MULUT    = "mic_chatter"
+local DICT_MULUT_OFF = "facials@gen_male@variations@normal"
+local ANIM_MULUT_OFF = "mood_normal_1"
+local MULUT_ULANG_MS = 1000   -- anim mulut diulang tiap ini selama bicara (klip bisa berhenti sendiri)
+local MULUT_KADALUARSA_MS = 2000   -- pemain lain: data posisi lebih tua dari ini = anggap sudah berhenti bicara
 
 ---------------------------------------------------------------- alat bantu
 local function ya(v) return v == true or (type(v) == "number" and v ~= 0) end
@@ -37,6 +45,36 @@ local function muatAnim(dict)
   while not ya(N.HAS_ANIM_DICT_LOADED(dict)) and GetGameTimer() - t < 2000 do Wait(0) end
   return ya(N.HAS_ANIM_DICT_LOADED(dict))
 end
+
+---------------------------------------------------------------- gerak mulut
+local function mulutOn(ped)
+  N.REQUEST_ANIM_DICT(DICT_MULUT)
+  if ya(N.HAS_ANIM_DICT_LOADED(DICT_MULUT)) then N.PLAY_FACIAL_ANIM(ped, ANIM_MULUT, DICT_MULUT) end
+end
+
+local function mulutOff(ped)
+  N.REQUEST_ANIM_DICT(DICT_MULUT_OFF)
+  if ya(N.HAS_ANIM_DICT_LOADED(DICT_MULUT_OFF)) then N.PLAY_FACIAL_ANIM(ped, ANIM_MULUT_OFF, DICT_MULUT_OFF) end
+end
+
+local bicara = false          -- true selama aku menahan push-to-talk (dikirim ke pemain lain)
+
+CreateThread(function()       -- mulut karakterku sendiri
+  local nyala, ulang = false, 0
+  while true do
+    local tekan = aktif() and native.ptt and native.ptt() and not sekarat() and true or false
+    local now = GetGameTimer()
+    if tekan then
+      if not nyala or now - ulang >= MULUT_ULANG_MS then ulang = now; mulutOn(me()) end
+      nyala = true
+    elseif nyala then
+      nyala = false
+      mulutOff(me())
+    end
+    bicara = tekan
+    Wait(100)
+  end
+end)
 
 ---------------------------------------------------------------- pincang (pincang.lua)
 local pincang = false
@@ -215,8 +253,8 @@ CreateThread(function()
   while true do
     if aktif() and ROLEPLAY.kirimGerak then
       local now = GetGameTimer()
-      local payload = string.format("%d%d%d %d %d %d", pincang and 1 or 0, angkat and 1 or 0, menunjuk and 1 or 0,
-        menunjuk and sPitch or 50, menunjuk and sHead or 50, menunjuk and sBlok or 0)
+      local payload = string.format("%d%d%d %d %d %d %d", pincang and 1 or 0, angkat and 1 or 0, menunjuk and 1 or 0,
+        menunjuk and sPitch or 50, menunjuk and sHead or 50, menunjuk and sBlok or 0, bicara and 1 or 0)
       if (payload ~= lastPayload and now - lastKirim >= 100) or now - lastKirim >= 2500 then
         lastPayload, lastKirim = payload, now
         ROLEPLAY.kirimGerak(payload)
@@ -240,22 +278,33 @@ local function temanReset(ped, S)
       N.SET_PED_CONFIG_FLAG(ped, 36, false)
     end
   end
-  S.pincang, S.angkat, S.tunjuk = false, false, false
+  if S.bicara and ped and ya(N.DOES_ENTITY_EXIST(ped)) then mulutOff(ped) end
+  S.pincang, S.angkat, S.tunjuk, S.bicara = false, false, false, false
 end
 
 local function proses(S, ped, raw)
     if ped ~= S.ped then                       -- ped baru / hilang: status lama tidak berlaku lagi
-      S.ped, S.pincang, S.angkat, S.tunjuk = ped, false, false, false
+      S.ped, S.pincang, S.angkat, S.tunjuk, S.bicara = ped, false, false, false, false
     end
-    local p, a, t, pitch, head, blok = 0, 0, 0, 50, 50, 0
+    local p, a, t, pitch, head, blok, bc = 0, 0, 0, 50, 50, 0, 0
     if raw then
-      local m1, m2, m3, m4, m5, m6, m7 = raw:match("^([01])([01])([01]) (%d+) (%d+) ([01])$")
-      if m1 then p, a, t, pitch, head, blok = tonumber(m1), tonumber(m2), tonumber(m3), tonumber(m4), tonumber(m5), tonumber(m6) end
+      local m1, m2, m3, m4, m5, m6, m7 = raw:match("^([01])([01])([01]) (%d+) (%d+) ([01]) ?([01]?)$")
+      if m1 then p, a, t, pitch, head, blok, bc = tonumber(m1), tonumber(m2), tonumber(m3), tonumber(m4), tonumber(m5), tonumber(m6), tonumber(m7) or 0 end
     end
+    if GetGameTimer() - (S.recv or 0) > MULUT_KADALUARSA_MS then bc = 0 end   -- pemain diam/hilang: mulut berhenti
     if ped then
       local now = GetGameTimer()
       local dimobil = ya(N.IS_PED_IN_ANY_VEHICLE(ped, false))
       if dimobil then a, t = 0, 0 end
+
+      -- gerak mulut
+      if bc == 1 then
+        if not S.bicara or now - S.cekMulut >= MULUT_ULANG_MS then S.cekMulut = now; mulutOn(ped) end
+        S.bicara = true
+      elseif S.bicara then
+        S.bicara = false
+        mulutOff(ped)
+      end
 
       -- pincang
       if p == 1 and (not S.pincang or now - S.cekPincang >= 2000) then
@@ -318,9 +367,10 @@ CreateThread(function()
         local ped = P.ped and ya(N.DOES_ENTITY_EXIST(P.ped)) and P.ped or nil
         local S = st[id]
         if not S then
-          S = { ped = nil, pincang = false, angkat = false, tunjuk = false, cekPincang = 0, cekAnim = 0 }
+          S = { ped = nil, pincang = false, angkat = false, tunjuk = false, bicara = false, cekPincang = 0, cekAnim = 0, cekMulut = 0 }
           st[id] = S
         end
+        S.recv = P.lastRecv
         proses(S, ped, P.gerakRaw)
       end
     end
