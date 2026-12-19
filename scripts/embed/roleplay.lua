@@ -73,6 +73,19 @@ function ROLEPLAY.daftar() return daftarPemain end
 function ROLEPLAY.versiDaftar() return versiDaftar end
 function ROLEPLAY.mintaDaftar() if aktif and idPemain then native.udp_send(MAGIC .. "P" .. idPemain) end end
 
+-- papan skor (semua pemain): relay membalas "id|nama|job|duty|ping" per pemain lain.
+-- nama = nama karakter yang dibuat waktu pertama masuk; job/duty/ping dilaporkan tiap PS4 lewat lapor().
+local papanPemain, versiPapan = {}, 0
+function ROLEPLAY.papan() return papanPemain end
+function ROLEPLAY.versiPapan() return versiPapan end
+function ROLEPLAY.mintaPapan() if aktif and idPemain then native.udp_send(MAGIC .. "B" .. idPemain) end end
+-- lapor job (angka, 0 = pengangguran), duty (true/false) dan pingku ke relay
+function ROLEPLAY.lapor(job, duty, ping)
+  if aktif and idPemain then
+    native.udp_send(MAGIC .. "O" .. idPemain .. " " .. (math.tointeger(job) or 0) .. " " .. (duty and 1 or 0) .. " " .. (ping and math.floor(ping) or -1))
+  end
+end
+
 local function exists(e) return e ~= nil and e ~= 0 and N.DOES_ENTITY_EXIST(e) end
 function ROLEPLAY.pedTeman() if ped and exists(ped) then return ped end end   -- ped teman di game ini (untuk gerak.lua)
 
@@ -182,7 +195,7 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
@@ -200,6 +213,17 @@ local function receive(now, maxPkt)
         end
       end
       daftarPemain, versiDaftar = baru, versiDaftar + 1
+    end
+    if jenis == MAGIC .. "B" then
+      local baru = {}
+      for baris in d:sub(8):gmatch("[^\n]+") do
+        local id, nama, job, duty, ping = baris:match("^(%x+)|([^|]*)|(%d+)|([01])|(%-?%d+)$")
+        if id then
+          baru[#baru + 1] = { id = id, nama = nama ~= "" and nama or "Warga", job = tonumber(job), duty = duty == "1",
+                              ping = tonumber(ping) >= 0 and tonumber(ping) or nil }
+        end
+      end
+      papanPemain, versiPapan = baru, versiPapan + 1
     end
     if jenis == MAGIC .. "C" and ROLEPLAY.perintah then ROLEPLAY.perintah(d:sub(8)) end
     if jenis == MAGIC .. "J" and JOB and JOB.pesan then JOB.pesan(d:sub(8)) end
