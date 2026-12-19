@@ -1,12 +1,12 @@
 -- vehicleshop.lua: dealer mobil untuk mode Roleplay. Port dari esx_vehicleshop (versi tanpa EnablePlayerManagement).
 --
 -- Sama seperti esx_vehicleshop:
---   * Blip dealer (sprite 326) + marker di pintu masuk showroom. Berdiri di marker, tekan SEGITIGA: buka menu.
+--   * Blip dealer (sprite 326) + marker di pintu masuk showroom. Berdiri di marker, tekan D-pad KANAN: buka menu.
 --   * Menu = satu baris per kategori. KIRI / KANAN ganti kendaraan di kategori itu (mobil contoh langsung muncul
 --     di dalam showroom), X pilih, O keluar. Pilih -> konfirmasi "Tidak / Ya".
 --   * Beli: uang tunai dipotong, mobil muncul di depan showroom (ShopOutside) dengan plat acak "LLL NNN",
 --     pemain langsung duduk di kursi sopir. Kendaraan tercatat sebagai milik pemain (owned_vehicles).
---   * Jual kembali: bawa mobil milik sendiri ke zona ResellVehicle, tekan SEGITIGA, dapat ResellPercentage % dari harga.
+--   * Jual kembali: bawa mobil milik sendiri ke zona ResellVehicle, tekan D-pad KANAN, dapat ResellPercentage % dari harga.
 --   * Showroom memuat IPL shr_int, pemain tak terlihat dan dibekukan selama di dalam showroom (seperti aslinya).
 --
 -- Beda yang tidak bisa dihindari di PS4 (tidak ada server MySQL / ESX):
@@ -183,7 +183,6 @@ local KENDARAAN = {
 }
 
 local KEND_MAKS = 10          -- jumlah kendaraan milik per pemain (batas ukuran paket simpan di PC)
-local TOMBOL    = 204         -- SEGITIGA
 
 ---------------------------------------------------------------- locale (teks server ini, dari locales/en.lua)
 local L = {
@@ -192,14 +191,14 @@ local L = {
   car_dealer       = "car Dealership",
   buy_vehicle      = "Beli Kendaraan",
   shop_awaiting    = "kendaraan sedang dimuat, tunggu",
-  shop_menu        = "tekan SEGITIGA untuk mengakses menu",
+  shop_menu        = "tekan D-pad KANAN untuk mengakses menu",
   no               = "Tidak",
   yes              = "Ya",
   not_yours        = "kendaraan ini bukan milikmu",
   vehicle_purchased= "kamu membeli kendaraan",
   vehicle_belongs  = "kendaraan dengan plat %s sekarang milikmu",
   vehicle_sold_for = "%s terjual seharga $%s",
-  sell_menu        = "tekan SEGITIGA untuk menjual %s seharga $%s",
+  sell_menu        = "tekan D-pad KANAN untuk menjual %s seharga $%s",
   garasi_penuh     = "kendaraan milikmu sudah penuh (maks %d), jual satu dulu",
 }
 
@@ -682,7 +681,7 @@ CreateThread(function()
           jalankanMenu()
         elseif tindakan and not sibuk then
           teks(pesanTindakan, 0.5, 0.9, 0.42, 255)
-          if tekan(TOMBOL) and not tahan(205) and not (JOB and JOB.menuTerbuka and JOB.menuTerbuka()) then
+          if AKSI and AKSI.tekan() then
             local t, d = tindakan, dataTindakan
             tindakan = nil
             if t == "shop_menu" then CreateThread(bukaShop)
