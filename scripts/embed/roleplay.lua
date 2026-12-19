@@ -188,7 +188,15 @@ local function emptyFrame()
     -- JANGAN menyapu kalau ada mobil pribadi di dekat sini: sapuan ini ikut menghapus mobil yang ditinggal pemiliknya
     -- (inilah yang membuat mobil "hilang sendiri" begitu pemain turun). Lalu lintas NPC tetap nol lewat pengganda
     -- kepadatan di atas, jadi sapuan hanya cadangan.
-    if not (DUNIA and DUNIA.adaDekat and DUNIA.adaDekat(x, y, z, 275.0)) then
+    -- kendaraan dinas (job) juga dilindungi: kalau tidak, dia hilang begitu pemain turun
+    local dinasDekat = false
+    if JOB and JOB.kendaraanDinas then
+      for _, v in ipairs(JOB.kendaraanDinas()) do
+        local vx, vy, vz = N.GET_ENTITY_COORDS(v, true)
+        if vx and math.sqrt((vx - x) ^ 2 + (vy - y) ^ 2 + (vz - z) ^ 2) < 275.0 then dinasDekat = true; break end
+      end
+    end
+    if not dinasDekat and not (DUNIA and DUNIA.adaDekat and DUNIA.adaDekat(x, y, z, 275.0)) then
       N.CLEAR_AREA_OF_VEHICLES(x, y, z, 250.0, false, false, false, false, false, false)
     end
     N.CLEAR_AREA_OF_PEDS(x, y, z, 250.0, 1)
