@@ -3,6 +3,10 @@
 --   Pincang      : otomatis. Darah <= 159 jalan pincang, pulih saat darah > 160 (mis. setelah diobati medis).
 --   Angkat tangan: tahan L1 + tekan D-pad KIRI. Tekan lagi untuk menurunkan. Senjata tidak bisa dipakai saat tangan naik.
 --   Menunjuk     : tahan L1 + tekan D-pad KANAN. Tekan lagi untuk berhenti. Arah jari mengikuti kamera.
+--   Jongkok      : tekan L3 (klik stik kiri). Tekan lagi untuk berdiri. Menggantikan "mengendap" (stealth) bawaan GTA, yang
+--                  dimatikan selama mode Roleplay. Berdiri sendiri saat naik kendaraan, jatuh, sekarat, angkat tangan / menunjuk.
+--                  Sprint dan lompat tidak bisa selama jongkok. Hanya terlihat di layarmu sendiri (tidak dikirim ke teman,
+--                  karena relay.py menolak paket "G" dengan field tambahan).
 --
 -- Tombol sengaja tidak bentrok dengan yang sudah dipakai: L1+X (menu admin), L1+D-pad atas (scoreboard),
 -- L1+SEGITIGA (menu job), D-pad kanan tanpa L1 (aksi job, bank, dealer; saat sekarat = sinyal ke medis).
@@ -19,6 +23,9 @@ local TOMBOL_ANGKAT = 174    -- D-pad kiri
 local TOMBOL_TUNJUK = 175    -- D-pad kanan
 local DARAH_PINCANG = 159    -- sama atau di bawah ini: pincang
 local DARAH_PULIH   = 160    -- di atas ini: normal lagi
+local TOMBOL_JONGKOK = 36    -- L3 (INPUT_DUCK): "mengendap" bawaan GTA dimatikan, dipakai untuk jongkok
+local SET_JONGKOK    = "move_ped_crouched"
+local STRAFE_JONGKOK = "move_ped_crouched_strafing"
 local SET_PINCANG   = "move_m@injured"
 local DICT_ANGKAT   = "missminuteman_1ig_2"
 local ANIM_ANGKAT   = "handsup_enter"
@@ -78,21 +85,55 @@ end)
 
 ---------------------------------------------------------------- pincang (pincang.lua)
 local pincang = false
+local jongkok = false          -- diisi di bagian jongkok di bawah; saat jongkok gaya jalan jongkok yang dipakai
 
 local function pincangOn()
   pincang = true
   N.REQUEST_ANIM_SET(SET_PINCANG)
   local t = GetGameTimer()
   while not ya(N.HAS_ANIM_SET_LOADED(SET_PINCANG)) and GetGameTimer() - t < 2000 do Wait(0) end
-  N.SET_PED_MOVEMENT_CLIPSET(me(), SET_PINCANG, 1.0)
+  if not jongkok then N.SET_PED_MOVEMENT_CLIPSET(me(), SET_PINCANG, 1.0) end
 end
 
 local function pincangOff()
   pincang = false
+  if jongkok then return end                  -- gaya jalan jongkok tetap; saat berdiri tidak ada yang perlu dipulihkan
   local ped = me()
   N.RESET_PED_MOVEMENT_CLIPSET(ped, 0.0)
   N.RESET_PED_WEAPON_MOVEMENT_CLIPSET(ped)
   N.RESET_PED_STRAFE_CLIPSET(ped)
+end
+
+---------------------------------------------------------------- jongkok (L3)
+local function jongkokOn()
+  N.REQUEST_ANIM_SET(SET_JONGKOK)
+  N.REQUEST_ANIM_SET(STRAFE_JONGKOK)
+  local t = GetGameTimer()
+  while not (ya(N.HAS_ANIM_SET_LOADED(SET_JONGKOK)) and ya(N.HAS_ANIM_SET_LOADED(STRAFE_JONGKOK))) and GetGameTimer() - t < 2000 do Wait(0) end
+  if not ya(N.HAS_ANIM_SET_LOADED(SET_JONGKOK)) then native.notify("jongkok gagal\nanimasi tidak termuat"); return end
+  jongkok = true
+  local ped = me()
+  N.SET_PED_MOVEMENT_CLIPSET(ped, SET_JONGKOK, 0.55)
+  N.SET_PED_STRAFE_CLIPSET(ped, STRAFE_JONGKOK)
+end
+
+local function jongkokOff()
+  if not jongkok then return end
+  jongkok = false
+  local ped = me()
+  N.RESET_PED_MOVEMENT_CLIPSET(ped, 0.55)
+  N.RESET_PED_STRAFE_CLIPSET(ped)
+  if pincang then N.SET_PED_MOVEMENT_CLIPSET(ped, SET_PINCANG, 1.0) end   -- masih pincang: kembali ke gaya pincang
+end
+
+-- menu / UI lain yang sedang terbuka: L3 tidak boleh ikut menggeser jongkok
+local function adaMenuTerbuka()
+  for _, m in ipairs({ { INVENTORY, "terbuka" }, { JISUNG_ADMIN, "terbuka" }, { OBROLAN, "sibuk" }, { BANK, "terbuka" },
+                       { VEHICLESHOP, "terbuka" }, { GARASI, "terbuka" }, { JOB, "menuTerbuka" }, { LUCKY_MENU, "terbuka" } }) do
+    local t = m[1]
+    if t and t[m[2]] and t[m[2]]() then return true end
+  end
+  return ya(N.IS_PAUSE_MENU_ACTIVE())
 end
 
 ---------------------------------------------------------------- angkat tangan (angkat.lua)
@@ -181,6 +222,7 @@ end
 
 ---------------------------------------------------------------- loop
 local function bersihkan()
+  if jongkok then jongkokOff() end
   if pincang then pincangOff() end
   if angkat then angkatOff() end
   if menunjuk then tunjukOff() end
@@ -195,7 +237,7 @@ CreateThread(function()                       -- pincang: cukup dicek 4x per det
       elseif pincang and hp > DARAH_PULIH then pincangOff()
       elseif pincang then
         ulang = ulang + 1
-        if ulang >= 8 then ulang = 0; N.SET_PED_MOVEMENT_CLIPSET(me(), SET_PINCANG, 1.0) end   -- game kadang mereset gaya jalan
+        if ulang >= 8 then ulang = 0; if not jongkok then N.SET_PED_MOVEMENT_CLIPSET(me(), SET_PINCANG, 1.0) end end   -- game kadang mereset gaya jalan
       end
     elseif pincang then
       pincangOff()
@@ -204,11 +246,33 @@ CreateThread(function()                       -- pincang: cukup dicek 4x per det
   end
 end)
 
-CreateThread(function()                       -- angkat tangan dan menunjuk: tiap frame
-  local cekAnim = 0
+CreateThread(function()                       -- angkat tangan, menunjuk, jongkok: tiap frame
+  local cekAnim, cekJongkok = 0, 0
   while true do
     if aktif() then
       local ped = me()
+
+      -- jongkok: L3 (tanpa L1). Mengendap bawaan GTA dimatikan: input L3 dibuang dan mode stealth dipaksa mati.
+      N.DISABLE_CONTROL_ACTION(0, TOMBOL_JONGKOK, true)
+      if ya(N.GET_PED_STEALTH_MOVEMENT(ped)) then N.SET_PED_STEALTH_MOVEMENT(ped, false, "DEFAULT_ACTION") end
+      if tekan(TOMBOL_JONGKOK) and not tahan(TOMBOL_MOD) and not adaMenuTerbuka() then
+        if jongkok then jongkokOff()
+        elseif dikaki(ped) and not angkat and not menunjuk then jongkokOn() end
+      end
+      if jongkok then
+        local now = GetGameTimer()
+        if not dikaki(ped) or angkat or menunjuk then jongkokOff()
+        else
+          N.DISABLE_CONTROL_ACTION(0, 21, true)                 -- sprint
+          N.DISABLE_CONTROL_ACTION(0, 22, true)                 -- lompat
+          if now - cekJongkok >= 1000 then                      -- game kadang mereset gaya jalan (ganti senjata dll.)
+            cekJongkok = now
+            N.SET_PED_MOVEMENT_CLIPSET(ped, SET_JONGKOK, 0.55)
+            N.SET_PED_STRAFE_CLIPSET(ped, STRAFE_JONGKOK)
+          end
+        end
+      end
+
       if tahan(TOMBOL_MOD) then
         if tekan(TOMBOL_ANGKAT) then
           if angkat then angkatOff()
@@ -239,7 +303,7 @@ CreateThread(function()                       -- angkat tangan dan menunjuk: tia
         if not dikaki(ped) or (GetGameTimer() - tunjukMulai > 500 and not ya(N.IS_TASK_MOVE_NETWORK_ACTIVE(ped))) then tunjukOff()
         else perbaruiTunjuk(ped) end
       end
-    elseif angkat or menunjuk then
+    elseif angkat or menunjuk or jongkok then
       bersihkan()
     end
     Wait(0)
