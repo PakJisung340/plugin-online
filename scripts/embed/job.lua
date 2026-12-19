@@ -49,7 +49,7 @@ local TAWARAN_MS     = 25000      -- tawaran / tagihan hangus setelah ini
 local OBJEK_MAKS     = 12         -- jumlah objek (kerucut, barikade, paku ban) yang boleh terpasang sekaligus
 local TAGIHAN        = { 100, 250, 500, 1000 }
 
-local JOBCENTER = { x = -265.0, y = -963.6, z = 31.2, sprite = 351 }
+local JOBCENTER = { x = -429.15, y = 1110.83, z = 326.7, sprite = 351 }   -- Galileo (pintu gedung San Andreas Times; sebelumnya Legion Square)
 
 -- id = urutan. base = lingkaran markas. armada = { { model, nama }, ... } (model addon yang belum terpasang akan ditolak sendiri).
 local JOBS = {
@@ -861,6 +861,7 @@ function menuJobCenter()
     end
   end
   if state.job > 0 then item[#item + 1] = { "Berhenti kerja", function() ambilJob(0) end } end
+  if PEKERJAAN and PEKERJAAN.masukGedung then item[#item + 1] = { "Masuk gedung San Andreas Times", function() PEKERJAAN.masukGedung() end } end
   item[#item + 1] = { "Tutup", function() end }
   bukaMenu("JOB CENTER", item)
 end
