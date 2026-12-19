@@ -234,8 +234,10 @@ end
 
 local function bersihkan(ped)
   hapusDokter(0)
-  N.DISABLE_PED_PAIN_AUDIO(ped, false)                   -- suara kesakitan normal lagi setelah pulih
-  N.STOP_PED_SPEAKING(ped, false)
+  if not (ROLEPLAY and ROLEPLAY.aktif()) then             -- di Roleplay suara bawaan tetap mati (suara_bawaan.lua)
+    N.DISABLE_PED_PAIN_AUDIO(ped, false)                 -- suara kesakitan normal lagi setelah pulih
+    N.STOP_PED_SPEAKING(ped, false)
+  end
   if KEMATIAN.sekarat and JOB and JOB.kabar then JOB.kabar("pulih") end   -- medis tahu pasien sudah tidak sekarat
   N.TRIGGER_SCREENBLUR_FADE_OUT(500)
   N.SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER(N.PLAYER_ID(), 1.0)
