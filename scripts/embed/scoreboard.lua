@@ -79,13 +79,14 @@ local function kumpulPemain()
     nama = ROLEPLAY.nama() or "Warga", id = (ROLEPLAY.nomor and ROLEPLAY.nomor()) or idSaya or "-", ping = ROLEPLAY.ping(),
     job = (JOB and JOB.job and JOB.job()) or 0, duty = (JOB and JOB.duty and JOB.duty()) and true or false,
   }
+  local dekat = ROLEPLAY.semua and ROLEPLAY.semua() or {}
   for _, p in ipairs(ROLEPLAY.papan()) do
     if tostring(p.id) ~= idSaya then
-      daftar[#daftar + 1] = { nama = p.nama, id = p.no or tostring(p.id), ping = p.ping, job = p.job, duty = p.duty }
+      local P = dekat[p.id]                       -- pemain jeda (pause): tandai di kolom ping
+      daftar[#daftar + 1] = { nama = p.nama, id = p.no or tostring(p.id), ping = p.ping, job = p.job, duty = p.duty,
+                              jeda = P ~= nil and P.remote ~= nil and P.frozen or nil }
     end
   end
-  -- teman jeda (pause): tandai di kolom ping
-  if ROLEPLAY.teman() ~= nil and ROLEPLAY.temanJeda() and #daftar >= 2 then daftar[2].jeda = true end
   return daftar
 end
 
