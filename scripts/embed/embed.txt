@@ -1,5 +1,6 @@
 # urutan muat (satu nama file per baris)
 watermark.lua
+notif.lua
 hud.lua
 roleplay.lua
 scoreboard.lua
