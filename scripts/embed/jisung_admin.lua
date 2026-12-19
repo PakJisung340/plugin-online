@@ -1,4 +1,5 @@
--- jisung_admin.lua: menu jisung_admin versi PS4. Buka: L1 + X.
+-- jisung_admin.lua: menu jisung_admin versi PS4. Buka: L1 + X (juga saat admin sedang sekarat).
+-- Heal / Revive (diri sendiri atau dari admin lain) saat sekarat langsung membangunkan dengan darah, lapar, dan haus penuh.
 -- Hanya untuk admin di server.cfg (PC). Aksi ke teman diteruskan relay.py.
 
 local N = Native
@@ -41,6 +42,8 @@ local function pindah(x, y, z)
 end
 
 local function pulihkan()
+  -- sedang sekarat: kematian.lua menahan darah di 101, jadi bangunkan lewat sistem itu (darah penuh)
+  if KEMATIAN and KEMATIAN.sekarat and KEMATIAN.tolong then KEMATIAN.tolong(true); return end
   N.SET_ENTITY_HEALTH(me(), N.GET_ENTITY_MAX_HEALTH(me()))
 end
 
