@@ -3,7 +3,7 @@
 -- digambar dengan DRAW_RECT + teks bawaan game karena PS4 tidak punya NUI/HTML. Lokasi ATM dan bank diambil dari resource
 -- aslinya. Pengganti ATM/toko bawaan GTA (yang dimatikan di roleplay.lua).
 --
--- Cara pakai: berdiri di dekat ATM (lingkaran hijau; semua prop ATM di peta ikut terdeteksi) atau loket bank (lingkaran biru, ikon Bank di peta), tekan SEGITIGA.
+-- Cara pakai: berdiri di dekat ATM (lingkaran hijau; semua prop ATM di peta ikut terdeteksi) atau loket bank (lingkaran biru, ikon Bank di peta), tekan D-pad KANAN.
 --   Layar sidik jari: X memindai, O keluar.
 --   Menu utama: atas/bawah pilih Deposit / Withdraw / Transfer, X ok, O keluar.
 --   Setor / tarik / transfer: atas/bawah pindah (Back, kolom jumlah, Confirm), kiri/kanan jumlah cepat,
@@ -16,7 +16,6 @@
 local N = Native
 
 ---------------------------------------------------------------- pengaturan
-local TOMBOL       = 204      -- SEGITIGA
 local RADIUS_ATM   = 1.6
 local RADIUS_BANK  = 2.2
 local TAMPIL_JARAK = 14.0     -- lingkaran penanda digambar kalau sedekat ini
@@ -868,8 +867,8 @@ CreateThread(function()
         local tempat = titikDekat()
         if tempat then
           N.DISABLE_CONTROL_ACTION(0, 23, true)
-          teks(tempat == "BANK" and "[Segitiga] Akses Bank" or "[Segitiga] Pakai ATM", 0.5, 0.9, 0.42, 255)
-          if tekan(TOMBOL) then CreateThread(function() bukaBank(tempat) end) end
+          teks(tempat == "BANK" and "[D-pad Kanan] Akses Bank" or "[D-pad Kanan] Pakai ATM", 0.5, 0.9, 0.42, 255)
+          if AKSI and AKSI.tekan() then CreateThread(function() bukaBank(tempat) end) end
         end
       end
     elseif dulu then
