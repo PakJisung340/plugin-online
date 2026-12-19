@@ -276,12 +276,12 @@ local function mainkanEmote(nama)
   if e.scenario then
     N.CLEAR_PED_TASKS(ped)
     N.TASK_START_SCENARIO_IN_PLACE(ped, e.scenario, 0, true)
-    emoteAktif = { penuh = true, mulai = GetGameTimer(), lama = -1 }
+    emoteAktif = { nama = nama, penuh = true, mulai = GetGameTimer(), lama = -1 }
     return
   end
   if not muatAnim(e[1]) then lapor("Animasi " .. nama .. " tidak tersedia") return end
   N.TASK_PLAY_ANIM(ped, e[1], e[2], 8.0, -8.0, e[4], e[3], 0.0, false, false, false)
-  emoteAktif = { penuh = (e[3] == 0 or e[3] == 1), mulai = GetGameTimer(), lama = e[4] }
+  emoteAktif = { nama = nama, penuh = (e[3] == 0 or e[3] == 1), mulai = GetGameTimer(), lama = e[4] }
 end
 
 -- animasi berhenti: stik digerakkan (animasi seluruh badan) / Kotak (semua) / kendaraan / mati
@@ -524,6 +524,29 @@ MENU.animasi = {
 ---------------------------------------------------------------- roda
 local terbuka = false
 LUCKY_MENU = {}
+
+-- dipakai gerak.lua untuk menyinkronkan ke pemain lain
+function LUCKY_MENU.emote() return emoteAktif and emoteAktif.nama or nil end     -- nama emote yang sedang main (nil = tidak ada)
+function LUCKY_MENU.def(nama) return EMOTE[nama] end                             -- definisi emote: { dict, anim, flag, lama } atau { scenario = }
+
+local URUT_LEPAS = { "topi", "kacamata", "earphone", "topeng", "baju", "celana", "sepatu" }   -- urutan bit di paket "G"
+function LUCKY_MENU.lepasMask()                       -- bitmask perlengkapan yang sedang kulepas
+  local m = 0
+  for i, nama in ipairs(URUT_LEPAS) do
+    if disimpan[nama] then m = m | (1 << (i - 1)) end
+  end
+  return m
+end
+function LUCKY_MENU.terapkanLepas(ped, mask)          -- lepaskan perlengkapan sesuai mask dari ped pemain lain (tanpa menyimpannya)
+  for i, nama in ipairs(URUT_LEPAS) do
+    if (mask >> (i - 1)) & 1 == 1 then
+      for _, b in ipairs(BAGIAN[nama]) do
+        if b[1] == "p" then N.CLEAR_PED_PROP(ped, b[2])
+        else N.SET_PED_COMPONENT_VARIATION(ped, b[2], polosan(ped, b[2]), 0, 0) end
+      end
+    end
+  end
+end
 function LUCKY_MENU.terbuka() return terbuka end
 
 -- posisi tengah irisan i dari n pada cincin ber-radius r (y), bulat di layar 16:9
