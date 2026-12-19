@@ -1,12 +1,14 @@
 /*
  * Uji mikrofon (headset di stik) dengan push-to-talk di trackpad sisi kanan. BELUM diuji di console.
- * Suara hanya dibaca selama tombol ditahan, tidak disimpan dan tidak dikirim.
+ * Suara hanya dibaca selama tombol ditahan, tidak disimpan. Sampel dikumpulkan per 1024 dan dikirim lewat voice.c
+ * (voice chat jarak dekat lewat relay).
  *
  * libScePad, libSceAudioIn, libSceUserService dimuat saat jalan (bukan ditautkan), supaya
  * kegagalan di sini tidak membuat seluruh plugin gagal dimuat.
  */
 #include "mic.h"
 #include "platform.h"
+#include "voice.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -45,7 +47,7 @@ static int (*p_in_silent)(int32_t);
 
 static volatile int g_ptt, g_stop, g_aktif;
 
-void mic_set_aktif(int on) { g_aktif = on; }
+void mic_set_aktif(int on) { g_aktif = on; voice_set_aktif(on); }
 
 int  mic_ptt(void)  { return g_ptt; }
 void mic_stop(void) { g_stop = 1; g_ptt = 0; plat_sleep_ms(100); }
@@ -106,6 +108,8 @@ static int ditekan(const pad_data *d)
 static void *mic_thread(void *arg)
 {
     static int16_t buf[BLOK * 2];
+    static int16_t acc[VOICE_SAMPEL];
+    int nacc = 0;
     static pad_data d;
     int32_t user = -1;
     int pad = -1, mic = -1, puncak = 0, blok = 0, gagal = 0, notif = 0;
@@ -123,6 +127,8 @@ static void *mic_thread(void *arg)
 
         if (tekan && !g_ptt) {                       /* mulai bicara */
             puncak = blok = gagal = 0;
+            nacc = 0;
+            voice_mulai_bicara();
             if (mic < 0) {
                 mic = p_in_open(user, AUDIO_TYPE_VOICE, 0, BLOK, 16000, AUDIO_S16_MONO);
                 catat(mic < 0 ? "gagal membuka mic" : "mic terbuka", mic);
@@ -137,6 +143,8 @@ static void *mic_thread(void *arg)
                 for (int i = 0; i < BLOK; i++) {
                     int v = buf[i] < 0 ? -(int)buf[i] : buf[i];
                     if (v > puncak) puncak = v;
+                    acc[nacc++] = buf[i];
+                    if (nacc == VOICE_SAMPEL) { voice_kirim(acc); nacc = 0; }
                 }
             }
         }
@@ -145,6 +153,10 @@ static void *mic_thread(void *arg)
             int persen = puncak * 100 / 32768;
             snprintf(line, sizeof line, "roleplay mic: selesai, %d blok, puncak suara %d%%", blok, persen);
             plat_roleplaylog(line);
+            if (nacc > 0) {                              /* sisa sampel: isi nol sampai penuh lalu kirim */
+                for (int i = nacc; i < VOICE_SAMPEL; i++) acc[i] = 0;
+                voice_kirim(acc); nacc = 0;
+            }
             (void)notif;                                 /* notifikasi mic dimatikan; hasil cukup di roleplay.log */
             if (mic >= 0 && (gagal || !blok)) { p_in_close(mic); mic = -1; }   /* buka ulang lain kali */
         }
