@@ -306,10 +306,58 @@ end
 
 ---------------------------------------------------------------- kendaraan kerja
 -- Interior kantor Arcadius (tujuan teleport "Masuk gedung"). Di esx_jobs aslinya interior ini dianggap sudah ada, tapi di PS4 IPL-nya
--- harus diminta sendiri, kalau tidak pemain jatuh ke ruang kosong. Ganti IPL_KANTOR kalau mau tema kantor lain
--- (ex_dt1_02_office_01a/b/c = Old Spice, 02a/b/c = Executive, 03a/b/c = Power Broker). Muat SATU saja, jangan semuanya (bertumpuk).
-local IPL_KANTOR = "ex_dt1_02_office_02b"
+-- harus diminta sendiri, kalau tidak pemain jatuh ke ruang kosong. Script mencoba IPL di IPL_KANTOR_DAFTAR berurutan sampai interior di
+-- koordinat kantor benar-benar ada, lalu mengingat yang berhasil. Urutan = prioritas tema (02b Executive, 02c, 02a, 01a Old Spice, 03a Power Broker).
+local IPL_KANTOR_DAFTAR = { "ex_dt1_02_office_02b", "ex_dt1_02_office_02c", "ex_dt1_02_office_02a", "ex_dt1_02_office_01a", "ex_dt1_02_office_03a" }
+local IPL_KANTOR = IPL_KANTOR_DAFTAR[1]
 local KANTOR_XYZ = { x = -141.1987, y = -620.913, z = 168.8205 }
+local kantorIpl = nil          -- IPL yang berhasil memunculkan interior (diisi otomatis)
+
+local function idKantor()
+  local id
+  pcall(function() id = N.GET_INTERIOR_AT_COORDS(KANTOR_XYZ.x, KANTOR_XYZ.y, KANTOR_XYZ.z) end)
+  if id and id ~= 0 then return id end
+  return nil
+end
+
+-- tahan interior di memori + segarkan
+local function pinKantor()
+  local id = idKantor()
+  if id then pcall(function() N.PIN_INTERIOR_IN_MEMORY(id); N.REFRESH_INTERIOR(id) end) end
+  return id
+end
+
+-- minta IPL kantor, muat area sekitarnya walau pemain jauh, tunggu interior ada (maks ms). true kalau interior ada.
+local function tungguKantor(ms)
+  pcall(function() N.NEW_LOAD_SCENE_START_SPHERE(KANTOR_XYZ.x, KANTOR_XYZ.y, KANTOR_XYZ.z, 80.0, 0) end)
+  local t, ok = GetGameTimer(), false
+  while GetGameTimer() - t < ms do
+    local id = idKantor()
+    if id then
+      local siap = false
+      pcall(function() siap = ya(N.IS_INTERIOR_READY(id)) end)
+      if siap then ok = true; break end
+    end
+    Wait(100)
+  end
+  pcall(function() N.NEW_LOAD_SCENE_STOP() end)
+  return ok
+end
+
+local function muatKantor()
+  if idKantor() and kantorIpl then pinKantor(); return true end
+  for _, nama in ipairs(IPL_KANTOR_DAFTAR) do
+    pcall(function() N.REQUEST_IPL(nama) end)
+    if tungguKantor(1500) then
+      kantorIpl = nama
+      pinKantor()
+      return true
+    end
+    pcall(function() N.REMOVE_IPL(nama) end)      -- tidak memunculkan interior: cabut, coba kandidat berikutnya
+  end
+  return false
+end
+
 local kantorSiap = false
 
 -- Semua IPL untuk lokasi yang dipakai script plugin ini. aktif = false untuk mematikan satu grup. muat = IPL yang diminta,
@@ -351,34 +399,33 @@ local function siapkanSemuaIpl()
 end
 
 local function siapkanKantor()
-  pcall(function() N.REQUEST_IPL(IPL_KANTOR) end)
-  pcall(function()
-    local id = N.GET_INTERIOR_AT_COORDS(KANTOR_XYZ.x, KANTOR_XYZ.y, KANTOR_XYZ.z)
-    if id and id ~= 0 then
-      N.PIN_INTERIOR_IN_MEMORY(id)
-      N.REFRESH_INTERIOR(id)
-      if not kantorSiap then kantorSiap = true end
-    end
-  end)
+  pcall(function() N.REQUEST_IPL(kantorIpl or IPL_KANTOR) end)
+  pinKantor()
 end
 
 local function pindah(ke)
   local ped = me()
+  local kekantor = math.abs(ke.x - KANTOR_XYZ.x) < 40.0 and math.abs(ke.y - KANTOR_XYZ.y) < 40.0 and ke.z > 150.0
   -- tujuan di dalam gedung Arcadius: pastikan IPL + interiornya termuat dulu supaya tidak jatuh ke ruang kosong
-  if math.abs(ke.x - KANTOR_XYZ.x) < 40.0 and math.abs(ke.y - KANTOR_XYZ.y) < 40.0 and ke.z > 150.0 then
-    siapkanKantor()
-    for _ = 1, 20 do                    -- tunggu interior siap (maks ~2 detik), lalu lanjut apa pun hasilnya
-      local siap = false
-      pcall(function()
-        local id = N.GET_INTERIOR_AT_COORDS(KANTOR_XYZ.x, KANTOR_XYZ.y, KANTOR_XYZ.z)
-        siap = id and id ~= 0 and ya(N.IS_INTERIOR_READY(id))
-      end)
-      if siap then break end
-      Wait(100)
-    end
+  local ada = true
+  if kekantor then
+    ada = muatKantor()
+    if not ada then lapor("interior kantor belum termuat\ncoba lagi sebentar") end
   end
   N.REQUEST_COLLISION_AT_COORD(ke.x + 0.0, ke.y + 0.0, ke.z + 0.0)
   N.SET_ENTITY_COORDS_NO_OFFSET(ped, ke.x + 0.0, ke.y + 0.0, ke.z + 0.0, false, false, false)
+  if kekantor then
+    pcall(function() N.FREEZE_ENTITY_POSITION(ped, true) end)       -- tahan di tempat sampai lantai termuat
+    local t = GetGameTimer()
+    while GetGameTimer() - t < 4000 do
+      local siap = false
+      pcall(function() siap = ya(N.HAS_COLLISION_LOADED_AROUND_ENTITY(ped)) end)
+      if siap and idKantor() then break end
+      if not idKantor() and GetGameTimer() - t > 1000 then muatKantor() end     -- setelah tiba, area sudah di-stream: coba lagi
+      Wait(100)
+    end
+    pcall(function() N.FREEZE_ENTITY_POSITION(ped, false) end)
+  end
 end
 
 local kend = nil          -- { v, trailer, spawner, kaution, hpMaks }
@@ -773,4 +820,4 @@ end)
 
 -- dipakai job.lua: pintu masuk gedung San Andreas Times (dulu lingkaran di Galileo, kini item di menu Job Center)
 PEKERJAAN = PEKERJAAN or {}
-function PEKERJAAN.masukGedung() pindah(GEDUNG_MASUK) end
+function PEKERJAAN.masukGedung() CreateThread(function() pindah(GEDUNG_MASUK) end) end   -- thread sendiri: pindah() boleh menunggu (Wait)
