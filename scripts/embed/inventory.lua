@@ -596,6 +596,7 @@ local function bisaBuka()
   if JOB and JOB.menuTerbuka and JOB.menuTerbuka() then return false end
   if JISUNG_ADMIN and JISUNG_ADMIN.terbuka and JISUNG_ADMIN.terbuka() then return false end
   if BANK and BANK.terbuka and BANK.terbuka() then return false end
+  if LUCKY_MENU and LUCKY_MENU.terbuka and LUCKY_MENU.terbuka() then return false end
   return true
 end
 
@@ -709,6 +710,15 @@ CreateThread(function()
     Wait(0)
   end
 end)
+
+-- dipanggil lucky_menu.lua (roda R3, "inventoryhud"): buka inventory pribadi tanpa L1 + D-pad bawah
+function INVENTORY.buka()
+  if terbuka or not aktif() or not bisaBuka() then return false end
+  toko = nil
+  terbuka, sel, bukaAt, barisAwal, cacheAt = true, 1, GetGameTimer(), 0, -10000
+  jumlahBeri = minJumlah(daftarItem()[1])
+  return true
+end
 
 ---------------------------------------------------------------- senjata: maksimal 3, tersimpan di database PC
 -- Daftar senjata yang dibawa (dengan sisa peluru) disimpan lewat ROLEPLAY.simpanSenjata dan dipulihkan tiap masuk Roleplay.
