@@ -4,6 +4,7 @@
 -- Cara main (tombol PS4):
 --   * Pilih job di Job Center (job.lua, lingkaran biru di peta) atau di loket Job Center kantor Arcadius (D-pad KANAN).
 --   * Datang ke ruang ganti (ikon job di peta), berdiri di lingkaran, D-pad KANAN > "Duty: ON". (Reporter tidak perlu duty.)
+--     Duty ON otomatis: seragam kerja dipakai dan kendaraan dinas muncul di titik spawn (jaminan sama seperti ambil manual).
 --   * Selama duty, zona kerja job-mu muncul sebagai lingkaran berwarna. Berdiri di dalamnya lalu tekan D-pad KANAN:
 --       zona kerja     : bar progres berjalan, bahan masuk inventory (L1 + D-pad BAWAH). Diulang sampai kamu keluar zona,
 --                        bahannya habis / penuh, atau tekan O.
@@ -12,12 +13,12 @@
 --       kembalikan     : bawa kendaraan kerja ke lingkaran merah, jaminan kembali sebanding kondisi mesin.
 --   * Duty OFF atau ganti job: kendaraan kerja otomatis disimpan, jaminan dikembalikan sebanding kondisi mesin.
 --   * Gaji tetap tidak ada (job bebas); penghasilan dari mengantar barang. Reporter hanya dapat kendaraan (tanpa jaminan).
---   * Gedung San Andreas Times (Arcadius): lingkaran kuning di (-429, 1110) dan di dalam gedung untuk pindah masuk / keluar,
---     berlaku untuk semua orang. Bahan kerja bisa diberikan ke teman lewat inventory (R1) seperti item lain.
+--   * Gedung San Andreas Times (Arcadius): masuk lewat menu Job Center di Galileo (-429, 1110) (item "Masuk gedung"), keluar lewat lingkaran
+--     kuning di dalam gedung; berlaku untuk semua orang. Bahan kerja bisa diberikan ke teman lewat inventory (R1) seperti item lain.
 --
--- Perbedaan dari esx_jobs asli: tombol E -> D-pad KANAN, bar progres mythic_progbar -> PROGRES (notif.lua), item ESX ->
+-- Perbedaan dari esx_jobs asli: ganti baju otomatis saat duty (bukan menu ruang ganti); tombol E -> D-pad KANAN, bar progres mythic_progbar -> PROGRES (notif.lua), item ESX ->
 -- INVENTORY (inventory.lua, kode huruf kecil), jaminan lewat uang tunai (bukan rekening bank), pengembalian jaminan dihitung
--- jaminan x kondisi mesin (kode asli keliru: mengembalikan angka 0-1 saja). Ganti baju (skinchanger) tidak ada di PS4.
+-- jaminan x kondisi mesin (kode asli keliru: mengembalikan angka 0-1 saja).
 -- Semua angka, koordinat, dan item ada di tabel DATA di bawah (diambil dari client/jobs/*.lua).
 
 local N = Native
@@ -28,13 +29,49 @@ local JARAK_ANTAR  = 25.0        -- kendaraan kerja harus sedekat ini dari titik
 local CEK_BLIP_MS  = 3000        -- blip dipasang ulang kalau hilang
 local DICT_KERJA, ANIM_KERJA = "missheistdockssetup1clipboard@base", "base"
 
--- gedung San Andreas Times (PublicZones) dan loket Job Center kedua (esx_joblisting Config.Zones)
+-- gedung San Andreas Times: pintu keluar dan loket Job Center kedua (esx_joblisting Config.Zones). Pintu MASUK ada di Galileo, yang
+-- sekarang titik Job Center utama (job.lua): pilih "Masuk gedung San Andreas Times" di menunya.
+local GEDUNG_MASUK = { x = -139.09838867188, y = -620.74865722656, z = 167.82052612305 }   -- dari pintu Galileo (menu Job Center: "Masuk gedung")
 local ZONA_UMUM = {
-  { x = -429.15,  y = 1110.83,  z = 326.7,   r = 3.0, label = "masuk gedung San Andreas Times",
-    ke = { x = -139.09838867188, y = -620.74865722656, z = 167.82052612305 } },
-  { x = -139.45831298828, y = -617.32312011719, z = 167.82052612305, r = 3.0, label = "ke pintu masuk gedung",
+  { x = -139.45831298828, y = -617.32312011719, z = 167.82052612305, r = 3.0, label = "ke pintu masuk gedung (Galileo)",
     ke = { x = -429.15, y = 1110.83, z = 326.7 } },
   { x = -139.10403442383, y = -632.1767578125,  z = 168.82034301758, r = 3.0, label = "Job Center", jobcenter = true },
+}
+
+---------------------------------------------------------------- seragam kerja (skin_male / skin_female dari esx_jobs.sql)
+-- Dipasang otomatis saat duty ON (Reporter: saat job dipilih), dilepas saat duty OFF / ganti job. Hanya tampilan sementara: tidak ikut tersimpan
+-- ke karakter (roleplay.lua: ROLEPLAY.pasangSeragam). Kunci sama dengan menu karakter; -1 = tanpa topi / kacamata.
+-- esx_jobs.sql hanya berisi seragam tailor, slaughterer, dan miner (miner wanita kosong). Job lain ('{}' di SQL) memakai pakaian job lain di bawah;
+-- ganti angkanya di sini kalau mau pakaian khusus.
+local SERAGAM = {
+  [6] = {  -- lumberjack (memakai seragam miner)
+    m = { tshirt_1 = 59, tshirt_2 = 1, torso_1 = 71, torso_2 = 0, arms = 2, pants_1 = 75, pants_2 = 7, shoes_1 = 51, shoes_2 = 1, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = 0, glasses_1 = 15 },
+    f = { tshirt_1 = 9, tshirt_2 = 0, torso_1 = 49, torso_2 = 0, arms = 72, pants_1 = 45, pants_2 = 0, shoes_1 = 24, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = 5 },  -- cadangan: seragam slaughterer
+  },
+  [7] = {  -- fisherman (memakai seragam slaughterer)
+    m = { tshirt_1 = 15, tshirt_2 = 0, torso_1 = 56, torso_2 = 0, arms = 67, pants_1 = 36, pants_2 = 0, shoes_1 = 12, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = -1 },
+    f = { tshirt_1 = 9, tshirt_2 = 0, torso_1 = 49, torso_2 = 0, arms = 72, pants_1 = 45, pants_2 = 0, shoes_1 = 24, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = 5 },
+  },
+  [8] = {  -- miner
+    m = { tshirt_1 = 59, tshirt_2 = 1, torso_1 = 71, torso_2 = 0, arms = 2, pants_1 = 75, pants_2 = 7, shoes_1 = 51, shoes_2 = 1, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = 0, glasses_1 = 15 },
+    f = { tshirt_1 = 9, tshirt_2 = 0, torso_1 = 49, torso_2 = 0, arms = 72, pants_1 = 45, pants_2 = 0, shoes_1 = 24, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = 5 },  -- cadangan: seragam slaughterer
+  },
+  [9] = {  -- fueler (memakai seragam miner)
+    m = { tshirt_1 = 59, tshirt_2 = 1, torso_1 = 71, torso_2 = 0, arms = 2, pants_1 = 75, pants_2 = 7, shoes_1 = 51, shoes_2 = 1, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = 0, glasses_1 = 15 },
+    f = { tshirt_1 = 9, tshirt_2 = 0, torso_1 = 49, torso_2 = 0, arms = 72, pants_1 = 45, pants_2 = 0, shoes_1 = 24, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = 5 },  -- cadangan: seragam slaughterer
+  },
+  [10] = {  -- reporter (memakai seragam tailor)
+    m = { tshirt_1 = 0, tshirt_2 = 0, torso_1 = 24, torso_2 = 0, arms = 1, pants_1 = 48, pants_2 = 0, shoes_1 = 36, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = -1 },
+    f = { tshirt_1 = 23, tshirt_2 = 4, torso_1 = 52, torso_2 = 0, arms = 5, pants_1 = 36, pants_2 = 0, shoes_1 = 42, shoes_2 = 1, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = 5 },
+  },
+  [11] = {  -- slaughterer
+    m = { tshirt_1 = 15, tshirt_2 = 0, torso_1 = 56, torso_2 = 0, arms = 67, pants_1 = 36, pants_2 = 0, shoes_1 = 12, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = -1 },
+    f = { tshirt_1 = 9, tshirt_2 = 0, torso_1 = 49, torso_2 = 0, arms = 72, pants_1 = 45, pants_2 = 0, shoes_1 = 24, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = 5 },
+  },
+  [12] = {  -- tailor
+    m = { tshirt_1 = 0, tshirt_2 = 0, torso_1 = 24, torso_2 = 0, arms = 1, pants_1 = 48, pants_2 = 0, shoes_1 = 36, shoes_2 = 0, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = -1 },
+    f = { tshirt_1 = 23, tshirt_2 = 4, torso_1 = 52, torso_2 = 0, arms = 5, pants_1 = 36, pants_2 = 0, shoes_1 = 42, shoes_2 = 1, mask_1 = 0, bags_1 = 0, chain_1 = 0, helmet_1 = -1, glasses_1 = 5 },
+  },
 }
 
 local DATA = {
@@ -285,7 +322,7 @@ local function cariTitik(d, spawner)
   end
 end
 
-local function ambilKendaraan(d, zn)
+local function ambilKendaraan(d, zn, otomatis)
   if kend and ada(kend.v) then lapor("kamu sudah punya kendaraan kerja\nkembalikan dulu"); return end
   local spec, titik = d.kendaraan[zn.spawner], cariTitik(d, zn.spawner)
   if not (spec and titik) then lapor("kendaraan tidak tersedia"); return end
@@ -318,7 +355,12 @@ local function ambilKendaraan(d, zn)
   end
 
   if kaut > 0 then JOB.kurangUang(kaut) end
-  N.SET_PED_INTO_VEHICLE(me(), v, -1)
+  local px, py, pz = N.GET_ENTITY_COORDS(me(), true)
+  if otomatis and jarak(px, py, pz, titik.x, titik.y, titik.z) > 15.0 then   -- kendaraan dinas otomatis: duduk hanya kalau dekat, kalau tidak beri waypoint
+    N.SET_NEW_WAYPOINT(titik.x + 0.0, titik.y + 0.0)
+  else
+    N.SET_PED_INTO_VEHICLE(me(), v, -1)
+  end
   local hp = tonumber(N.GET_VEHICLE_ENGINE_HEALTH(v)) or 1000.0
   kend = { v = v, trailer = ada(trailer) and trailer or nil, spawner = zn.spawner, kaution = kaut, hpMaks = math.max(hp, 1.0) }
   lapor("kendaraan kerja siap" .. (kaut > 0 and ("\njaminan -" .. rupiah(kaut)) or ""))
@@ -495,6 +537,25 @@ local function gambarMarker(x, y, z, r, w)
     false, false, 2, false, nil, nil, false)
 end
 
+-- kendaraan dinas dimuat otomatis saat mulai kerja: kendaraan pertama job (zona \"ambil\" pertama), titik muncul dan jaminan sama dengan
+-- ambil manual. Hanya kalau pemain sudah dekat titik muncul (< 80 m, supaya peta sudah termuat); selain itu ambil manual di lingkaran kuning.
+local function muatKendaraanDinas(d)
+  if kend and ada(kend.v) then return end
+  local zn
+  for _, z in ipairs(d.zona) do if z.tipe == "ambil" then zn = z; break end end
+  if not zn then return end
+  local titik = cariTitik(d, zn.spawner)
+  if not titik then return end
+  Wait(1200)                                          -- beri waktu baju berganti dulu
+  if not (bolehKerja() and aktif() and not sekarat()) then return end
+  local x, y, z = N.GET_ENTITY_COORDS(me(), true)
+  if jarak(x, y, z, titik.x, titik.y, titik.z) > 80.0 then
+    lapor("kendaraan dinas menunggu\ndi lingkaran kuning (ambil manual)")
+    return
+  end
+  ambilKendaraan(d, zn, true)
+end
+
 local function jalankanZona(d, zn)
   if zn.tipe == "kerja" then kerja(d, zn)
   elseif zn.tipe == "antar" then antar(d, zn)
@@ -503,7 +564,7 @@ local function jalankanZona(d, zn)
 end
 
 CreateThread(function()
-  local terakhirJob, terakhirDuty = nil, nil
+  local terakhirJob, terakhirDuty, terakhirKerja = nil, nil, nil
   local ipl = false
   while true do
     if aktif() then
@@ -524,6 +585,17 @@ CreateThread(function()
         simpanKendaraan(true)
       end
       terakhirJob, terakhirDuty = id, duty
+
+      -- duty ON (Reporter: job dipilih) -> seragam dipasang + kendaraan dinas dimuat otomatis; duty OFF / ganti job -> seragam dilepas
+      local kerjaId = (d and (d.tanpaDuty or duty)) and id or nil
+      if kerjaId ~= terakhirKerja then
+        if terakhirKerja and ROLEPLAY.lepasSeragam then ROLEPLAY.lepasSeragam() end
+        terakhirKerja = kerjaId
+        if kerjaId then
+          if ROLEPLAY.pasangSeragam and SERAGAM[kerjaId] then ROLEPLAY.pasangSeragam(SERAGAM[kerjaId]); lapor("seragam kerja dipakai") end
+          CreateThread(function() muatKendaraanDinas(d) end)
+        end
+      end
 
       if d then
         if blipUntuk ~= id or (not blipLengkap() and GetGameTimer() >= blipCek) then
@@ -589,7 +661,12 @@ CreateThread(function()
     else
       if blipUntuk then hapusBlipJob() end
       if kend then kend = nil end
+      terakhirKerja = nil
     end
     Wait(0)
   end
 end)
+
+-- dipakai job.lua: pintu masuk gedung San Andreas Times (dulu lingkaran di Galileo, kini item di menu Job Center)
+PEKERJAAN = PEKERJAAN or {}
+function PEKERJAAN.masukGedung() pindah(GEDUNG_MASUK) end
