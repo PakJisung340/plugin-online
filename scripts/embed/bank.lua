@@ -15,6 +15,14 @@
 
 local N = Native
 
+-- REMOVE_BLIP menerima POINTER ke handle blip (Blip*), bukan nilainya. Memberi angka handle langsung = game membaca alamat memori
+-- sembarang dan crash (terjadi saat ganti job: blip job lama dihapus). Sama seperti DELETE_VEHICLE: handle di-poke ke buffer dulu.
+local bufBlipHapus = native.alloc(4)
+local function hapusBlipAman(b)
+  native.poke(bufBlipHapus, "i32", b)
+  N.REMOVE_BLIP(bufBlipHapus)
+end
+
 ---------------------------------------------------------------- pengaturan
 local RADIUS_ATM   = 1.6
 local RADIUS_BANK  = 2.2
@@ -182,7 +190,7 @@ end
 local blipBank = {}
 local function pasangBlipBank()
   for _, b in ipairs(blipBank) do
-    if b and ya(N.DOES_BLIP_EXIST(b)) then N.REMOVE_BLIP(b) end
+    if b and ya(N.DOES_BLIP_EXIST(b)) then hapusBlipAman(b) end
     if b then BLIP_AMAN[b] = nil end
   end
   blipBank = {}
@@ -866,7 +874,7 @@ CreateThread(function()
       dulu, ui, alert, transfer = false, nil, nil, nil
       saldo = 0
       for _, b in ipairs(blipBank) do
-        if b and ya(N.DOES_BLIP_EXIST(b)) then N.REMOVE_BLIP(b) end
+        if b and ya(N.DOES_BLIP_EXIST(b)) then hapusBlipAman(b) end
         if b then BLIP_AMAN[b] = nil end
       end
       blipBank = {}
