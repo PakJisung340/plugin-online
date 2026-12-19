@@ -17,7 +17,7 @@
 --   * Garasi tidak dipisah per lokasi (Config.SeparateGarage = false): mobil yang disimpan di garasi mana pun bisa
 --     diambil dari garasi mana pun.
 --   * Yang tersimpan hanya model, plat, dan warna. Mod, bahan bakar, dan kerusakan tidak disimpan (mobil keluar dalam
---     keadaan mulus, seperti SetVehicleFixed di aslinya). Warna disimpan di field warna: 1000000 + primer*1000 + sekunder.
+--     keadaan mulus, seperti SetVehicleFixed di aslinya). Warna disimpan di field warna: 1 + primer*1000 + sekunder (0 = belum pernah disimpan).
 --   * Garasi Private (esx_property), garasi job (polisi / ambulans), pesawat dan perahu tidak ikut.
 --   * "Kick pemain curang" tidak ada: kendaraan yang bukan milik cukup ditolak dengan pesan.
 
@@ -181,8 +181,8 @@ end
 
 ---------------------------------------------------------------- spawn / simpan
 local function warnaTersimpan(k)
-  if k.warna and k.warna >= 1000000 then
-    local w = k.warna - 1000000
+  if k.warna and k.warna >= 1 then
+    local w = k.warna - 1
     return w // 1000, w % 1000
   end
 end
@@ -215,7 +215,7 @@ local function simpanKeGarasi(v, k)
   pcall(function()
     N.GET_VEHICLE_COLOURS(v, bufA, bufB)
     local p, s = native.peek(bufA, "i32"), native.peek(bufB, "i32")
-    if p and s and p >= 0 and s >= 0 then k.warna = 1000000 + p * 1000 + s end
+    if p and s and p >= 0 and s >= 0 then k.warna = 1 + p * 1000 + s end
   end)
   N.TASK_LEAVE_VEHICLE(ped, v, 0)
   local t = GetGameTimer()
