@@ -93,19 +93,19 @@ local SENJATA = {
 
 -- ikon item: FOTO asli dari indoguys_inven/html/img/items (disalin ke assets/items), diperkecil lalu dipecah jadi kotak
 -- warna oleh tools/embed_items.py -> scripts/embed/ikon_item.lua (IKON_ITEM, dimuat sebelum file ini lewat embed.txt).
--- Dua ukuran: kecil (s) untuk grid, besar (b) untuk panel rincian. Item tanpa foto tampil tanpa gambar.
+-- Lima tingkat detail per item: k < t < s < m < b (makin besar makin banyak kotak). PS4 hanya menggambar ~400 DRAW_RECT per frame,
+-- jadi gambar() memilih tingkat yang muat (lihat rectbudget.lua). Item tanpa foto tampil sebagai kotak warna + singkatan nama.
 local ALFABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/"
 local IDX64 = {}
 for i = 1, #ALFABET do IDX64[ALFABET:sub(i, i)] = i - 1 end
-local cacheIkon = {}                 -- "kode|s" / "kode|b" -> { lebar, tinggi, {x,y,w,h,r,g,b}, ... } atau false
+local cacheIkon = {}                 -- "kode|tingkat" -> { lebar, tinggi, {x,y,w,h,r,g,b}, ... } atau false
 
-local function muatIkon(kode, besar)
-  local key = kode .. (besar and "|b" or "|s")
+local function muatIkon(kode, tingkat)
+  local d, tg = RECTB.data(IKON_ITEM and IKON_ITEM[kode], tingkat)
+  if not d then return nil end
+  local key = kode .. "|" .. tg
   local c = cacheIkon[key]
   if c ~= nil then return c or nil end
-  local d = IKON_ITEM and IKON_ITEM[kode]
-  d = d and (besar and d.b or d.s)
-  if not d then cacheIkon[key] = false; return nil end
   local pal = {}
   for i = 1, #d[3], 6 do
     pal[#pal + 1] = { tonumber(d[3]:sub(i, i + 1), 16), tonumber(d[3]:sub(i + 2, i + 3), 16), tonumber(d[3]:sub(i + 4, i + 5), 16) }
@@ -395,13 +395,14 @@ local function ikonPengganti(kode, l, t, kw, kh)
   local w = sisi / ASPECT
   local l0, t0 = l + (kw - w) / 2, t + (kh - sisi) / 2
   rect(l0, t0, w, sisi, c(r), c(g), c(b), 255)
-  bingkai(l0, t0, w, sisi, 255, 255, 255, 60)
   local skala = math.max(0.4, math.min(1.2, sisi * 7))     -- huruf ikut ukuran kotak (slot kecil / panel rincian)
   teks(huruf, l0 + w / 2, t0 + sisi / 2 - skala * 0.02, skala, 255, nil, nil, "t")
 end
 
-local function ikon(kode, l, t, kw, kh, besar)
-  local ik = muatIkon(kode, besar)
+local tierGrid, tierPilih, tierRincian = "t", "t", "b"      -- diisi gambar() tiap frame sesuai sisa jatah kotak
+
+local function ikon(kode, l, t, kw, kh, tingkat)
+  local ik = muatIkon(kode, tingkat)
   if not ik then ikonPengganti(kode, l, t, kw, kh) return end
   local gw, gh = ik[1], ik[2]
   local cy = math.min(kh / gh, kw * ASPECT / gw)
@@ -415,9 +416,9 @@ end
 
 local function gambarSlot(l, t, sw, it, pilih)
   rect(l, t, sw, SH, 255, 255, 255, pilih and 20 or 8)
-  bingkai(l, t, sw, SH, 255, 255, 255, pilih and 140 or 26)
+  if it or pilih then bingkai(l, t, sw, SH, 255, 255, 255, pilih and 140 or 26) end   -- slot kosong tanpa bingkai: hemat 4 kotak per slot
   if not it then return end
-  ikon(it.kode, l + 0.002, t + 0.008, sw - 0.004, 0.082)
+  ikon(it.kode, l + 0.002, t + 0.008, sw - 0.004, 0.082, pilih and tierPilih or tierGrid)
   local tinggiNama = 0.026
   rect(l, t + SH - tinggiNama, sw, tinggiNama, 24, 30, 37, 255)
   teks(string.upper(potong(it.nama, 12)), l + sw / 2, t + SH - tinggiNama + 0.005, 0.24, 247, nil, nil, "t")
@@ -525,6 +526,28 @@ local function gambar(daftar)
   if barisSel < barisAwal then barisAwal = barisSel end
   if barisSel > barisAwal + BARIS_TAMPIL - 1 then barisAwal = barisSel - BARIS_TAMPIL + 1 end
   barisAwal = math.max(0, math.min(barisAwal, totalBaris - BARIS_TAMPIL))
+
+  ---- jatah kotak: PS4 membuang DRAW_RECT setelah ~400 per frame (ikon yang digambar belakangan jadi kosong/terpotong).
+  -- Hitung dulu berapa kotak non-ikon dan berapa ikon yang tampil, lalu pilih tingkat detail ikon yang muat.
+  local nIsi = 0
+  for br = 0, BARIS_TAMPIL - 1 do
+    for k = 0, KOL - 1 do if daftar[(barisAwal + br) * KOL + k + 1] then nIsi = nIsi + 1 end end
+  end
+  if toko then nIsi = nIsi + math.min(#toko.barang, KOL * BARIS_TAMPIL)
+  elseif bgs and bgs.daftar then nIsi = nIsi + math.min(#bgs.daftar, KOL * BARIS_TAMPIL) end
+  local nSlot = KOL * BARIS_TAMPIL * ((toko or bgs) and 2 or 1)
+  local adaRincian = (not toko) and (not bgs) and daftar[sel] ~= nil
+  local sisaKotak = RECTB.anggaran((adaRincian and 55 or 35) + 6 * nIsi + math.max(0, nSlot - nIsi))
+  local jatahRincian = 0
+  if adaRincian then
+    jatahRincian = math.min(RECTB.NOMINAL_ITEM.b, math.max(RECTB.NOMINAL_ITEM.t, math.floor(sisaKotak * 0.45)))
+    -- inventory penuh: grid dulu dapat jatah minimal (tingkat k tiap ikon), rincian dapat sisanya
+    jatahRincian = math.max(RECTB.NOMINAL_ITEM.t, math.min(jatahRincian, sisaKotak - nIsi * RECTB.NOMINAL_ITEM.k))
+    sisaKotak = sisaKotak - jatahRincian
+  end
+  tierGrid, tierPilih = RECTB.rata(nIsi, sisaKotak, RECTB.NOMINAL_ITEM, "m")
+  tierRincian = RECTB.terbesar(jatahRincian, RECTB.NOMINAL_ITEM, "b")
+
   for br = 0, BARIS_TAMPIL - 1 do
     for k = 0, KOL - 1 do
       local idx = (barisAwal + br) * KOL + k + 1
@@ -564,7 +587,7 @@ local function gambar(daftar)
     local bw = 0.15 / ASPECT * 1.6
     rect(kanan + 0.012, GRID_Y + 0.014, bw, 0.20, 255, 255, 255, 8)
     bingkai(kanan + 0.012, GRID_Y + 0.014, bw, 0.20, 255, 255, 255, 26)
-    ikon(it.kode, kanan + 0.012 + 0.004, GRID_Y + 0.014 + 0.01, bw - 0.008, 0.18, true)
+    ikon(it.kode, kanan + 0.012 + 0.004, GRID_Y + 0.014 + 0.01, bw - 0.008, 0.18, tierRincian)
     local tx = kanan + 0.012 + bw + 0.012
     teks(string.upper(it.nama), tx, GRID_Y + 0.016, 0.55, 255)
     teks(string.upper(it.ket or ""), tx, GRID_Y + 0.056, 0.28, 190)
