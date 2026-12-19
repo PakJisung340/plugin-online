@@ -31,6 +31,9 @@ C.LicenseEnable              = false      -- esx_license tidak ada di PS4
 C.PlateLetters               = 3
 C.PlateNumbers               = 3
 C.PlateUseSpace              = true       -- bentuk plat: 'LLL NNN'
+-- true = plugin ikut memuat showroom bawaan GTA (IPL shr_int + interior 7170). Matikan (false) kalau kamu sudah
+-- memasang MLO car dealer sendiri di lokasi yang sama, supaya tidak dobel (pintu satu bisa dibuka, satunya terkunci).
+C.MuatInteriorBawaan         = false
 
 C.Zones = {
   ShopEntering    = { Pos = { x = -33.7, y = -1102.0, z = 25.4 }, Size = { x = 1.5, y = 1.5, z = 1.0 }, Type = 1 },
@@ -613,6 +616,7 @@ local interiorSiap = false
 local function siapkanInterior()
   if interiorSiap then return end
   interiorSiap = true
+  if not C.MuatInteriorBawaan then return end     -- pakai MLO kamu sendiri, jangan tumpuk dengan showroom bawaan
   pcall(function() N.REQUEST_IPL("shr_int") end)
   pcall(function()
     local id = 7170
