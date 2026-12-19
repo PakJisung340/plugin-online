@@ -1249,13 +1249,14 @@ CreateThread(function()
         else
           local titik = titikDekat()
           if titik then
-            N.DISABLE_CONTROL_ACTION(0, 23, true)
+            -- aksi sudah di D-pad kanan, jadi tombol naik kendaraan (23) tidak perlu dikunci
             teks("[D-pad Kanan] " .. titik[2], 0.5, 0.9, 0.42, 255)
             if AKSI.tekan() then titik[3]() end
           else
             local label, fn = tindakanLapangan()
             if label then
-              N.DISABLE_CONTROL_ACTION(0, 23, true)
+              -- kontrol 23 (naik kendaraan) JANGAN dimatikan di sini: label mekanik/polisi muncul tiap dekat kendaraan,
+              -- jadi mematikannya membuat pemain duty tidak bisa naik kendaraan sama sekali
               teks(label, 0.5, 0.9, 0.42, 255)
               if AKSI.tekan() then CreateThread(fn) end
             end
