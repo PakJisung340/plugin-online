@@ -362,21 +362,24 @@ local kantorSiap = false
 
 -- Semua IPL untuk lokasi yang dipakai script plugin ini. aktif = false untuk mematikan satu grup. muat = IPL yang diminta,
 -- hapus = IPL versi lama / palsu yang dicabut, pin = titik interior yang ditahan di memori (supaya tidak hilang saat jauh).
+-- aktif = false pada tiga grup tambahan (Pillbox, kamar mayat, Mission Row): nama IPL-nya belum terverifikasi di PS4 dan mengganti IPL saat
+-- game berjalan bisa membuat crash. Nyalakan SATU per satu kalau mau mencoba.
 -- Lokasi tanpa IPL khusus (bank Fleeca / Pacific Standard, toko 24/7 / LTD / Rob's, garasi, Mount Zonah, Sandy Shores, Paleto) memang
 -- sudah tampil bawaan game, jadi tidak ada di sini. Showroom (shr_int) dimuat oleh vehicleshop.lua.
 local IPL_LOKASI = {
-  { nama = "Kantor Arcadius (Job Center / San Andreas Times)", aktif = true,
+  { nama = "Kantor Arcadius (Job Center / San Andreas Times)", aktif = false,   -- dimuat & diverifikasi saat "Masuk gedung" (muatKantor), bukan buta di awal sesi
+   
     muat = { IPL_KANTOR }, pin = { { -141.1987, -620.913, 168.8205 } } },
   { nama = "Kandang ayam (Tukang Jagal)", aktif = true,
     hapus = { "CS1_02_cf_offmission" },
     muat = { "CS1_02_cf_onmission1", "CS1_02_cf_onmission2", "CS1_02_cf_onmission3", "CS1_02_cf_onmission4" } },
   { nama = "Pabrik pakaian (Penjahit)", aktif = true,
     muat = { "id2_14_during_door", "id2_14_during1" } },
-  { nama = "Rumah Sakit Pillbox (job Medis)", aktif = true,
+  { nama = "Rumah Sakit Pillbox (job Medis)", aktif = false,
     muat = { "RC12B_HospitalInterior" }, pin = { { 308.5, -594.0, 43.3 } } },
-  { nama = "Kamar mayat Pillbox", aktif = true,
+  { nama = "Kamar mayat Pillbox", aktif = false,
     muat = { "coronertrash", "Coroner_Int_on" }, pin = { { 275.4, -1361.0, 24.5 } } },
-  { nama = "Kantor Polisi Mission Row (job Polisi)", aktif = true,
+  { nama = "Kantor Polisi Mission Row (job Polisi)", aktif = false,
     hapus = { "SP1_10_fake_interior" },
     muat = { "SP1_10_real_interior" }, pin = { { 440.7, -983.0, 30.7 } } },
 }
@@ -384,6 +387,7 @@ local IPL_LOKASI = {
 local function siapkanSemuaIpl()
   for _, g in ipairs(IPL_LOKASI) do
     if g.aktif then
+      Wait(500)                       -- jeda antar grup supaya streaming tidak menumpuk
       pcall(function()
         for _, n in ipairs(g.hapus or {}) do N.REMOVE_IPL(n) end
         for _, n in ipairs(g.muat or {}) do N.REQUEST_IPL(n) end
@@ -725,7 +729,10 @@ CreateThread(function()
     if aktif() then
       if not ipl then                       -- semua IPL lokasi script (lihat IPL_LOKASI)
         ipl = true
-        siapkanSemuaIpl()
+        CreateThread(function()       -- di thread sendiri + tunda: jangan bersamaan dengan memilih job / memuat blip
+          Wait(8000)
+          if aktif() then siapkanSemuaIpl() end
+        end)
       end
 
       local d, id = dataJob()
