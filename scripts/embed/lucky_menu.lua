@@ -12,7 +12,9 @@
 -- Isi (sama dengan config.lua / radialmenu.lua / commands.lua aslinya):
 --   Utama      : Pakaian, Animasi, Dokumen, Tagihan, ID Card, Kendaraan  (Telepon dan Inventory sengaja tidak dipakai)
 --   Kendaraan  : Rumah (= roda utama), Pindah kursi, Mesin, Pintu, Bagasi, Kap mesin
---   Pintu      : 4 pintu.   Kendaraan (dekat mobil): kunci (hanya kendaraan PRIBADI hasil beli dealer), bagasi.   ID Card: cek / tunjukkan KTP, SIM, dan lisensi senjata (port jsfour-idcard)
+--   Pintu      : 4 pintu.   Kendaraan (dekat mobil): kunci (hanya kendaraan PRIBADI hasil beli dealer), bagasi.
+--   Bagasi     : membuka pintu bagasi + inventory (kiri = pemain, kanan = isi bagasi). Berlaku untuk SEMUA kendaraan, termasuk milik pemain
+--                lain; isi bagasi dipegang relay.py dan dipakai bersama (INVENTORY.bukaBagasi di inventory.lua).   ID Card: cek / tunjukkan KTP, SIM, dan lisensi senjata (port jsfour-idcard)
 --   Pakaian    : lepas / pasang topi, kacamata, earphone, baju, celana, sepatu, topeng; "Pakaian" = pasang semua lagi
 --   Animasi    : 18 emote (perintah "e <nama>" milik dpemotes aslinya, di sini diputar langsung)
 --
@@ -30,6 +32,7 @@ local TOMBOL_BATAL  = 202          -- O
 local TOMBOL_STOP   = 204          -- Segitiga (hentikan animasi)
 local TOMBOL_JUMP   = 22           -- Kotak: menghentikan animasi yang sedang diputar
 local JARAK_MOBIL   = 6.0          -- meter ke mobil terdekat (kunci / bagasi)
+local BAGASI_CEK_KUNCI = true    -- true = bagasi kendaraan yang terkunci (lihat menu Kunci) tidak bisa dibuka
 local ASPECT        = 16 / 9
 local GRACE_MS      = 250          -- abaikan tombol sesaat setelah menu terbuka
 local SUARA_SET, SUARA_NAMA = "HUD_AMMO_SHOP_SOUNDSET", "NAV"
@@ -360,6 +363,37 @@ local function kunci()
   end
 end
 
+-- Bagasi: buka pintu bagasi lalu inventory (pemain + kendaraan). Pintu menutup sendiri saat inventory ditutup
+-- (kecuali sebelumnya memang sudah terbuka). Berlaku untuk semua kendaraan: kunci bagasi di relay = "<model>-<PLAT>".
+local function kunciBagasi(v)
+  if not (VEHICLESHOP and VEHICLESHOP.platKendaraan) then return nil end
+  local teksPlat = VEHICLESHOP.platKendaraan(v)
+  local plat = (tostring(teksPlat):upper():gsub("[^A-Z0-9]", "")):sub(1, 8)
+  if plat == "" then return nil end
+  local model = math.tointeger(N.GET_ENTITY_MODEL(v))
+  if not model then return nil end
+  return string.format("%d-%s", model & 0xFFFFFFFF, plat), tostring(teksPlat)
+end
+
+local function bagasi()
+  local v = kendaraanDekat()
+  if not v then lapor("Tidak ada kendaraan di dekatmu") return end
+  if not (INVENTORY and INVENTORY.bukaBagasi) then lapor("Bagasi belum siap") return end
+  local key, teksPlat = kunciBagasi(v)
+  if not key then lapor("Plat kendaraan tidak terbaca") return end
+  if BAGASI_CEK_KUNCI then
+    local st = N.GET_VEHICLE_DOOR_LOCK_STATUS(v)
+    if st == 2 or st == 4 then lapor("Kendaraan terkunci") return end
+  end
+  local sudahTerbuka = (N.GET_VEHICLE_DOOR_ANGLE_RATIO(v, 5) or 0.0) > 0.1
+  if not INVENTORY.bukaBagasi(key, teksPlat) then lapor("Inventory tidak bisa dibuka sekarang") return end
+  N.SET_VEHICLE_DOOR_OPEN(v, 5, false, false)
+  CreateThread(function()
+    while INVENTORY.terbuka() and aktif() do Wait(100) end
+    if not sudahTerbuka and ada(v) then N.SET_VEHICLE_DOOR_SHUT(v, 5, false) end
+  end)
+end
+
 ---------------------------------------------------------------- aksi: kartu identitas
 -- Setara jsfour-idcard (users: firstname/lastname, dateofbirth, sex, height; user_licenses: drive / drive_bike / drive_truck / weapon).
 -- PS4 tidak punya database ESX, jadi: nama + ID dari ROLEPLAY, jenis kelamin dari model ped, sedangkan tanggal lahir dan
@@ -648,7 +682,7 @@ MENU.kendaraan = {
     { ikon = "changeseat", nama = "Pindah kursi", aksi = geserKursi },
     { ikon = "engine",     nama = "Mesin",        aksi = mesin },
     { ikon = "doors",      nama = "Pintu",        sub = "pintu" },
-    { ikon = "trunk",      nama = "Bagasi",       aksi = function() pintu(5) end },
+    { ikon = "trunk",      nama = "Bagasi",       aksi = bagasi },
     { ikon = "hood",       nama = "Kap mesin",    aksi = function() pintu(4) end },
   } } },
 }
@@ -669,7 +703,7 @@ MENU.mobil = {
   ring = { { r = 0.25, tile = 0.15, item = {
     { ikon = "kembali", nama = "Kembali",       kembali = true },
     { ikon = "key",     nama = "Kunci / buka",  aksi = kunci },
-    { ikon = "trunke",  nama = "Bagasi",        aksi = function() pintu(5) end },
+    { ikon = "trunke",  nama = "Bagasi",        aksi = bagasi },
   } } },
 }
 
