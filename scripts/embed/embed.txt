@@ -21,6 +21,7 @@ mobil_dunia.lua
 pvp.lua
 suara_bawaan.lua
 resource.lua
+unduh_dlc.lua
 jisung_admin.lua
 carry.lua
 senjata.lua
