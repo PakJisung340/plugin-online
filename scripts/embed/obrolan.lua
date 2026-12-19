@@ -139,6 +139,8 @@ end
 ---------------------------------------------------------------- ketik dan kirim
 local mengetik = false
 
+function OBROLAN.sibuk() return mengetik end   -- dipakai AKSI.tekan() (job.lua)
+
 local function bisaKetik()
   if mengetik or sekarat() then return false end
   if ya(N.IS_PAUSE_MENU_ACTIVE()) then return false end
