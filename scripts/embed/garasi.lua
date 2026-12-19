@@ -11,9 +11,10 @@
 --   * Mobil yang hilang / hancur / sudah terhapus dari map diambil lagi di Asuransi (Pound) dengan membayar CarPoundPrice.
 --
 -- Beda yang tidak bisa dihindari di PS4 (tidak ada server MySQL / ESX):
---   * Daftar milik = VEHICLESHOP.milik() (disimpan di database PC lewat roleplay.lua). Status "di garasi / di luar" hanya
---     berlaku selama sesi: setiap masuk Roleplay semua kendaraan milikmu dianggap sudah ada di garasi
---     (sama seperti Config.ParkVehicles = true di aslinya).
+--   * Daftar milik = VEHICLESHOP.milik() (disimpan di database PC lewat roleplay.lua), termasuk tanda "di luar garasi"
+--     (luar_N=1). Mobil yang keluar dari garasi / dealer tetap ada di dunia untuk semua pemain (lihat mobil_dunia.lua),
+--     termasuk kalau dicuri. Kalau server mati / dijalankan ulang sementara mobil belum masuk garasi, mobil itu
+--     otomatis berstatus "hilang" dan bisa diambil di Asuransi. Mobil yang sudah di garasi tetap aman di garasi.
 --   * Garasi tidak dipisah per lokasi (Config.SeparateGarage = false): mobil yang disimpan di garasi mana pun bisa
 --     diambil dari garasi mana pun.
 --   * Yang tersimpan hanya model, plat, dan warna. Mod, bahan bakar, dan kerusakan tidak disimpan (mobil keluar dalam
@@ -115,6 +116,7 @@ local function hash32(m) return (math.tointeger(m) or 0) & 0xFFFFFFFF end
 
 local function hapusKendaraan(v)
   if ada(v) then
+    if DUNIA and DUNIA.lepasEntitas then DUNIA.lepasEntitas(v) end   -- sengaja dihapus: keluarkan dari catatan dunia
     N.SET_ENTITY_AS_MISSION_ENTITY(v, true, true)
     native.poke(bufDel, "i32", v)
     N.DELETE_VEHICLE(bufDel)
@@ -175,6 +177,8 @@ end
 local function statusKend(k)
   local e = diLuar()[k.plat]
   if e == nil then return "garasi" end
+  -- masih tercatat di dunia (diparkir jauh, dicuri pemain lain, atau mobilnya belum termuat di sini): tetap "luar"
+  if DUNIA and DUNIA.adaDiDunia and DUNIA.adaDiDunia(k.plat) then return "luar" end
   if ada(e) and hash32(N.GET_ENTITY_MODEL(e)) == hash32(k.model) and ya(N.IS_VEHICLE_DRIVEABLE(e, false)) then return "luar" end
   return "hilang"
 end
@@ -206,6 +210,9 @@ local function munculkan(k, titik)
   N.SET_VEHICLE_ENGINE_ON(v, true, true, false)
   N.SET_PED_INTO_VEHICLE(me(), v, -1)
   diLuar()[k.plat] = v
+  k.luar = 1                                  -- di luar garasi: tersimpan di database, supaya server mati -> Asuransi
+  VEHICLESHOP.simpan()
+  if DUNIA and DUNIA.daftar then DUNIA.daftar(v, k.plat) end
   return true
 end
 
@@ -223,6 +230,7 @@ local function simpanKeGarasi(v, k)
   Wait(300)
   hapusKendaraan(v)
   diLuar()[k.plat] = nil
+  k.luar = 0
   VEHICLESHOP.simpan()
   lapor(L.vehicle_in_garage)
 end
