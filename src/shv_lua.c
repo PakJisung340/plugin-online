@@ -183,6 +183,45 @@ static int l_dlc_tambah(lua_State *l)
     lua_pushboolean(l, r == 1); lua_pushstring(l, msg); return 2;
 }
 
+/* ---- unduhan DLC dari relay: native.dlc_simpan(nama, data, crc32hex) -> ok(bool), pesan ; native.dlc_ada(nama) -> bool ----
+ * nama 1..32 karakter [A-Za-z0-9_-]. Data diperiksa CRC32-nya dulu; file baru ditulis kalau cocok (maks 16 MB). */
+static uint32_t crc32_buf(const unsigned char *p, size_t n)
+{
+    uint32_t c = 0xFFFFFFFFu; size_t i; int k;
+    for (i = 0; i < n; i++) { c ^= p[i]; for (k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u))); }
+    return ~c;
+}
+static int nama_dlc_sah(const char *s)
+{
+    size_t i, n = strlen(s);
+    if (n < 1 || n > 32) return 0;
+    for (i = 0; i < n; i++) {
+        char c = s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return 0;
+    }
+    return 1;
+}
+static int l_dlc_simpan(lua_State *l)
+{
+    size_t len; char msg[96];
+    const char *nama = luaL_checkstring(l, 1);
+    const char *data = luaL_checklstring(l, 2, &len);
+    const char *hex = luaL_checkstring(l, 3);
+    unsigned long want = strtoul(hex, NULL, 16);
+    if (!nama_dlc_sah(nama)) { lua_pushboolean(l, 0); lua_pushstring(l, "nama tidak valid"); return 2; }
+    if (len < 16 || len > 16u * 1024u * 1024u) { lua_pushboolean(l, 0); lua_pushstring(l, "ukuran file tidak wajar"); return 2; }
+    if (crc32_buf((const unsigned char *)data, len) != (uint32_t)want) { lua_pushboolean(l, 0); lua_pushstring(l, "crc tidak cocok"); return 2; }
+    if (plat_simpan_dlc(nama, data, len) != 0) { lua_pushboolean(l, 0); lua_pushstring(l, "gagal menulis ke /data"); return 2; }
+    snprintf(msg, sizeof msg, "tersimpan %u byte", (unsigned)len);
+    lua_pushboolean(l, 1); lua_pushstring(l, msg); return 2;
+}
+static int l_dlc_ada(lua_State *l)
+{
+    const char *nama = luaL_checkstring(l, 1);
+    lua_pushboolean(l, nama_dlc_sah(nama) && plat_ada_dlc(nama));
+    return 1;
+}
+
 /* native.dlc_proses() -> ok(bool), pesan */
 static int l_dlc_proses(lua_State *l)
 {
@@ -679,7 +718,7 @@ int shv_lua_init(void)
         { "peek", l_peek }, { "poke", l_poke }, { "joaat", l_joaat }, { "notify", l_notify },
         { "writefile", l_writefile }, { "readfile", l_readfile }, { "crashlog", l_crashlog }, { "meminfo", l_meminfo },
         { "idmesin", l_idmesin }, { "udp_open", l_udp_open }, { "udp_send", l_udp_send }, { "udp_recv", l_udp_recv }, { "udp_close", l_udp_close },
-        { "dlc_tambah", l_dlc_tambah }, { "dlc_proses", l_dlc_proses },
+        { "dlc_tambah", l_dlc_tambah }, { "dlc_proses", l_dlc_proses }, { "dlc_simpan", l_dlc_simpan }, { "dlc_ada", l_dlc_ada },
         { "ptt", l_ptt }, { "micaktif", l_micaktif }, { "modules", l_modules },
         { NULL, NULL }
     };
