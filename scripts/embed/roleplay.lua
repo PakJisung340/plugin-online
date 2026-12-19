@@ -1,4 +1,4 @@
--- roleplay.lua: sesi 2 pemain lewat relay.py, plus jalanan kosong dari NPC.
+-- roleplay.lua: sesi banyak pemain lewat relay.py, plus jalanan kosong dari NPC.
 -- Ganti SERVER_IP kalau IP PC berubah. Kedua PS4 memakai IP PC yang sama.
 
 local SERVER_IP = "147.185.221.24"
@@ -21,17 +21,24 @@ local AFK_KECUALI_ADMIN = true    -- true = admin (server.cfg) tidak di-kick kar
 local MAGIC = "MABAR1"
 local FMT   = "<c7 i4 ffff fff i4 fff"   -- tag, model, x y z h, vx vy vz, model_mobil, rx ry rz
 local SIZE  = string.packsize(FMT)
+-- posisi dari relay: tag, ID pengirim (16 karakter hex), lalu isi yang sama dengan FMT
+local FMT_IN  = "<c7 c16 i4 ffff fff i4 fff"
+local SIZE_IN = string.packsize(FMT_IN)
 
 local N = Native
 local idbuf = native.alloc(4)
 
-local remote                                  -- data terakhir dari teman
-local ped, veh, pedModel, vehModel            -- entity milik teman di game ini
-local gerakTemanRaw                           -- status gerak teman dari relay (dibaca gerak.lua)
-local skinTemanRaw, skinTerapan, terapkanSkinTeman   -- tampilan (baju, wajah) teman: data terakhir, yang sudah dipasang, fungsi pemasang
-local SKIN_MS = 3000                          -- kirim tampilan karakterku ke teman tiap 3 detik
-local lastRecv, lastTask, lastSeatTask = 0, 0, 0
-local frozen = false                          -- true selama teman ditahan di tempat (dia pause)
+-- Banyak pemain: tiap pemain lain punya satu tabel di sini, kuncinya ID pemain (16 hex dari relay).
+-- Isi: id, remote (posisi terakhir), ped, veh, pedModel, vehModel (entity di game ini), skinRaw, skinTerapan, gerakRaw,
+--      lastRecv, lastTask, lastSeatTask, frozen (dia pause), jarak (ke aku), pergi (waktu hilang dari jangkauan)
+local pemain = {}
+local terdekat                                -- pemain terdekat: dipakai semua script lama yang bicara soal "teman"
+local MAKS_TAMPIL = 16                        -- paling banyak segini ped pemain lain yang dibuat sekaligus (yang terdekat dulu)
+local balasKe                                 -- ID pengirim pesan job yang sedang diproses: balasan otomatis ke dia
+local penuhAt = -100000                       -- terakhir kali diberi tahu server penuh
+local terapkanSkinTeman                       -- fungsi pemasang baju/wajah (diisi di bawah)
+local SKIN_MS = 3000                          -- kirim tampilan karakterku ke pemain lain tiap 3 detik
+local akum = {}                               -- potongan daftar (papan skor / daftar admin) yang sedang dikumpulkan
 local friendBlip
 BLIP_AMAN = BLIP_AMAN or {}                  -- blip milik job.lua: tidak boleh disembunyikan hideBlips
 local aktif = false                           -- true selama berada di roleplay
@@ -59,9 +66,12 @@ function ROLEPLAY.nama() return namaPemain end
 function ROLEPLAY.statusAwal() return statusAwal end
 function ROLEPLAY.ping() return pingMs end
 function ROLEPLAY.mulai() return mulaiMain end
-function ROLEPLAY.temanJeda() return remote ~= nil and lastRecv ~= nil and (GetGameTimer() - lastRecv) > FREEZE_MS end
-function ROLEPLAY.teman() return remote end
-function ROLEPLAY.gerakTeman() return gerakTemanRaw end
+-- API "teman" lama = pemain terdekat. Untuk semua pemain: ROLEPLAY.semua()
+function ROLEPLAY.temanJeda() local p = terdekat; return p ~= nil and p.remote ~= nil and (GetGameTimer() - p.lastRecv) > FREEZE_MS end
+function ROLEPLAY.teman() return terdekat and terdekat.remote or nil end       -- data posisi pemain terdekat (ada .id)
+function ROLEPLAY.temanId() return terdekat and terdekat.remote and terdekat.id or nil end
+function ROLEPLAY.gerakTeman() return terdekat and terdekat.gerakRaw or nil end
+function ROLEPLAY.semua() return pemain end                                   -- id -> data pemain (lihat daftar field di atas)
 -- kirim perintah admin ke satu pemain (target = ID) atau ke semua pemain lain (kirim / target "*")
 function ROLEPLAY.kirimKe(target, cmd) if aktif then native.udp_send(MAGIC .. "C" .. idPemain .. " " .. target .. " " .. cmd) end end
 function ROLEPLAY.kirim(cmd) ROLEPLAY.kirimKe("*", cmd) end
@@ -89,7 +99,7 @@ function ROLEPLAY.lapor(job, duty, ping)
 end
 
 local function exists(e) return e ~= nil and e ~= 0 and N.DOES_ENTITY_EXIST(e) end
-function ROLEPLAY.pedTeman() if ped and exists(ped) then return ped end end   -- ped teman di game ini (untuk gerak.lua)
+function ROLEPLAY.pedTeman() if terdekat and terdekat.ped and exists(terdekat.ped) then return terdekat.ped end end   -- ped pemain terdekat (untuk carry.lua)
 
 local function delete(fn, e)
   if not exists(e) then return end
@@ -98,16 +108,36 @@ local function delete(fn, e)
   fn(idbuf)
 end
 
-local function dropPed() delete(N.DELETE_PED, ped);     ped, pedModel, skinTerapan = nil, nil, nil end
-local function dropVeh() delete(N.DELETE_VEHICLE, veh); veh, vehModel = nil, nil end
+local function dropPed(P) if not P then return end; delete(N.DELETE_PED, P.ped);     P.ped, P.pedModel, P.skinTerapan = nil, nil, nil end
+local function dropVeh(P) if not P then return end; delete(N.DELETE_VEHICLE, P.veh); P.veh, P.vehModel = nil, nil end
 
--- teman keluar / di-kick / putus: model karakternya (dan mobilnya) langsung dihapus
-local function temanKeluar()
-  if not (remote or ped or veh) then return end
-  remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil
-  dropPed(); dropVeh(); frozen = false
-  native.notify("roleplay: teman keluar")
-  log("roleplay: teman keluar (diberi tahu server)")
+local function ambilPemain(id)
+  local P = pemain[id]
+  if not P then
+    P = { id = id, lastRecv = GetGameTimer(), lastTask = 0, lastSeatTask = 0, frozen = false, pergi = GetGameTimer() }
+    pemain[id] = P
+  end
+  return P
+end
+
+-- pemain keluar jangkauan (atau keluar server): model dan mobilnya dihapus. Skin dan status gerak disimpan sebentar
+-- supaya langsung benar kalau dia kembali.
+local function lepasPemain(id)
+  local P = pemain[id]
+  if not P then return end
+  dropPed(P); dropVeh(P)
+  P.remote, P.frozen, P.pergi = nil, false, GetGameTimer()
+  if terdekat == P then terdekat = nil end
+end
+
+-- pemain benar-benar hilang (tidak ada kabar terlalu lama)
+local function temanKeluar(id)
+  local P = pemain[id]
+  if not P then return end
+  dropPed(P); dropVeh(P)
+  pemain[id] = nil
+  if terdekat == P then terdekat = nil end
+  log("roleplay: pemain " .. tostring(id) .. " hilang")
 end
 
 local function loaded(model)
@@ -180,8 +210,10 @@ local function sendState()
     if N.GET_PED_IN_VEHICLE_SEAT(v, -1) == me then     -- hanya pengemudi yang mengirim mobil
       ent, vm = v, N.GET_ENTITY_MODEL(v)
       rx, ry, rz = N.GET_ENTITY_ROTATION(v, 2)
-    elseif exists(veh) and v == veh then               -- penumpang di mobil teman: jangan kirim mobil, cukup tanda
-      vm = PENUMPANG
+    else
+      for _, P in pairs(pemain) do
+        if exists(P.veh) and v == P.veh then vm = PENUMPANG; break end   -- penumpang di mobil pemain lain: jangan kirim mobil, cukup tanda
+      end
     end
   end
   local x, y, z    = N.GET_ENTITY_COORDS(ent, true)
@@ -191,6 +223,21 @@ local function sendState()
 end
 
 ---------------------------------------------------------------- terima
+-- daftar panjang dari relay datang dalam beberapa paket "@nomor/total\n<baris>"; gabungkan, kembalikan teks utuh
+-- setelah semua potongan masuk (nil kalau belum lengkap atau ada yang hilang)
+local function kumpulPotong(huruf, isi)
+  local i, t, badan = isi:match("^@(%d+)/(%d+)\n?(.*)$")
+  if not i then return isi end                         -- format lama: utuh
+  i, t = tonumber(i), tonumber(t)
+  if i == 1 or not akum[huruf] then akum[huruf] = {} end
+  local a = akum[huruf]
+  a[#a + 1] = badan
+  if i < t then return nil end
+  akum[huruf] = nil
+  if #a ~= t then return nil end                       -- ada potongan hilang: tunggu pengiriman berikutnya
+  return table.concat(a, "\n")
+end
+
 local function receive(now, maxPkt)
   for _ = 1, maxPkt or 32 do
     local d = native.udp_recv()
@@ -203,12 +250,20 @@ local function receive(now, maxPkt)
     local jenis = d:sub(1, 7)
     if jenis == MAGIC .. "A" then ROLEPLAY.admin = d:sub(8, 8) == "1" end      -- dari server.cfg
     if jenis == MAGIC .. "Q" then dikick = true end
-    if jenis == MAGIC .. "Y" then temanKeluar() end                -- server: pemain lain sudah keluar
-    if jenis == MAGIC .. "V" then skinTemanRaw = d:sub(8) end      -- tampilan karakter teman
-    if jenis == MAGIC .. "G" then gerakTemanRaw = d:sub(8) end     -- status gerak teman (pincang / angkat tangan / menunjuk)
-    if jenis == MAGIC .. "P" then
+    if jenis == MAGIC .. "Y" then lepasPemain(d:sub(8)) end         -- server: pemain itu keluar / di luar jangkauan
+    if jenis == MAGIC .. "H" and now - penuhAt > 10000 then penuhAt = now; native.notify("roleplay: server penuh") end
+    if jenis == MAGIC .. "V" then                                   -- tampilan karakter pemain lain
+      local id, raw = d:sub(8):match("^(%x+) (.*)$")
+      if id then ambilPemain(id).skinRaw = raw end
+    end
+    if jenis == MAGIC .. "G" then                                   -- status gerak pemain lain (pincang / angkat tangan / menunjuk)
+      local id, raw = d:sub(8):match("^(%x+) (.*)$")
+      if id then ambilPemain(id).gerakRaw = raw end
+    end
+    local isiDaftar = (jenis == MAGIC .. "B" or jenis == MAGIC .. "P") and kumpulPotong(jenis:sub(7), d:sub(8)) or nil
+    if jenis == MAGIC .. "P" and isiDaftar then
       local baru = {}
-      for baris in d:sub(8):gmatch("[^\n]+") do
+      for baris in isiDaftar:gmatch("[^\n]+") do
         local id, nama, x, y, z, no = baris:match("^(%x+)|([^|]*)|(%-?[%d%.]+)|(%-?[%d%.]+)|(%-?[%d%.]+)|?(%d*)$")
         if id and tonumber(x) and tonumber(y) and tonumber(z) then
           baru[#baru + 1] = { id = id, nama = nama ~= "" and nama or "Warga", x = tonumber(x), y = tonumber(y), z = tonumber(z), no = tonumber(no) }
@@ -216,9 +271,9 @@ local function receive(now, maxPkt)
       end
       daftarPemain, versiDaftar = baru, versiDaftar + 1
     end
-    if jenis == MAGIC .. "B" then
+    if jenis == MAGIC .. "B" and isiDaftar then
       local baru = {}
-      for baris in d:sub(8):gmatch("[^\n]+") do
+      for baris in isiDaftar:gmatch("[^\n]+") do
         local sendiri = baris:match("^#(%d+)$")
         if sendiri then nomorSaya = tonumber(sendiri) end
         local id, nama, job, duty, ping, no = baris:match("^(%x+)|([^|]*)|(%d+)|([01])|(%-?%d+)|?(%d*)$")
@@ -231,13 +286,22 @@ local function receive(now, maxPkt)
     end
     if jenis == MAGIC .. "C" and ROLEPLAY.perintah then ROLEPLAY.perintah(d:sub(8)) end
     if jenis == MAGIC .. "T" and OBROLAN and OBROLAN.terima then OBROLAN.terima(d:sub(8)) end   -- bisik / iklan dari pemain lain
-    if jenis == MAGIC .. "J" and JOB and JOB.pesan then JOB.pesan(d:sub(8)) end
+    if jenis == MAGIC .. "J" and JOB and JOB.pesan then             -- pesan job: "<id pengirim> <pesan>"
+      local dari, isi = d:sub(8):match("^(%x+) (.*)$")
+      if dari then
+        balasKe = dari                                              -- balasan otomatis ke pengirimnya
+        local ok, e = pcall(JOB.pesan, isi, dari)
+        balasKe = nil
+        if not ok then log("roleplay: JOB.pesan error: " .. tostring(e)) end
+      end
+    end
     if jenis == MAGIC .. "R" and RESOURCE and RESOURCE.paket then RESOURCE.paket(d:sub(8)) end   -- potongan resource server
-    if #d == SIZE and d:sub(1, 7) == MAGIC .. "S" then
-      local _, m, x, y, z, h, vx, vy, vz, vm, rx, ry, rz = string.unpack(FMT, d)
-      if not remote then native.notify("roleplay: teman masuk sesi"); log("roleplay: teman masuk") end
-      remote = { model=m, x=x, y=y, z=z, h=h, vx=vx, vy=vy, vz=vz, veh=vm, rx=rx, ry=ry, rz=rz, at=now }
-      lastRecv = now
+    if #d == SIZE_IN and d:sub(1, 7) == MAGIC .. "S" then
+      local _, id, m, x, y, z, h, vx, vy, vz, vm, rx, ry, rz = string.unpack(FMT_IN, d)
+      local P = ambilPemain(id)
+      if not P.remote then log("roleplay: pemain terlihat " .. id) end
+      P.remote = { id=id, model=m, x=x, y=y, z=z, h=h, vx=vx, vy=vy, vz=vz, veh=vm, rx=rx, ry=ry, rz=rz, at=now }
+      P.lastRecv, P.pergi = now, nil
     end
   end
 end
@@ -260,124 +324,167 @@ local function dressFreemode(p, model)
 end
 
 ---------------------------------------------------------------- tampilkan teman
-local function updateRemote(now)
-  local r = remote
-  if not r then return end
-  if now - lastRecv > LOST_MS then
-    remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil; dropPed(); dropVeh(); frozen = false
-    native.notify("roleplay: teman keluar")
+local function updateSatu(now, P, dekat)
+  local r = P.remote
+  if now - P.lastRecv > LOST_MS then
+    temanKeluar(P.id)
     return
   end
 
-  -- teman pause / buka map: kirimannya berhenti. Tahan dia di tempat, jangan hilang dan jangan meluncur.
-  if now - lastRecv > FREEZE_MS then
-    if not frozen then
-      frozen = true
-      if exists(veh) then
-        N.SET_ENTITY_VELOCITY(veh, 0.0, 0.0, 0.0)
-        N.FREEZE_ENTITY_POSITION(veh, true)
-      elseif exists(ped) then
-        N.CLEAR_PED_TASKS(ped)
-        N.FREEZE_ENTITY_POSITION(ped, true)
+  -- pemain pause / buka map: kirimannya berhenti. Tahan dia di tempat, jangan hilang dan jangan meluncur.
+  if now - P.lastRecv > FREEZE_MS then
+    if not P.frozen then
+      P.frozen = true
+      if exists(P.veh) then
+        N.SET_ENTITY_VELOCITY(P.veh, 0.0, 0.0, 0.0)
+        N.FREEZE_ENTITY_POSITION(P.veh, true)
+      elseif exists(P.ped) then
+        N.CLEAR_PED_TASKS(P.ped)
+        N.FREEZE_ENTITY_POSITION(P.ped, true)
       end
     end
     return
-  elseif frozen then                          -- data masuk lagi: lepas
-    frozen = false
-    if exists(veh) then N.FREEZE_ENTITY_POSITION(veh, false) end
-    if exists(ped) then N.FREEZE_ENTITY_POSITION(ped, false) end
+  elseif P.frozen then                        -- data masuk lagi: lepas
+    P.frozen = false
+    if exists(P.veh) then N.FREEZE_ENTITY_POSITION(P.veh, false) end
+    if exists(P.ped) then N.FREEZE_ENTITY_POSITION(P.ped, false) end
   end
 
   -- perkirakan posisi sekarang dari kecepatan (maks 0,25 detik ke depan)
   local age = math.min(now - r.at, 250) / 1000.0
   local tx, ty, tz = r.x + r.vx*age, r.y + r.vy*age, r.z + r.vz*age
 
-  if ped and (not exists(ped) or pedModel ~= r.model) then dropPed() end
-  if not ped then
+  if P.ped and (not exists(P.ped) or P.pedModel ~= r.model) then dropPed(P) end
+  if not P.ped then
     if not loaded(r.model) then return end
     local p = N.CREATE_PED(26, r.model, tx, ty, tz, r.h, false, false)
     if not p or p == 0 then return end
-    ped, pedModel = p, r.model
-    protect(ped)
-    N.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true)
-    dressFreemode(ped, r.model)
+    P.ped, P.pedModel = p, r.model
+    protect(P.ped)
+    N.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(P.ped, true)
+    dressFreemode(P.ped, r.model)
     -- tidak ada blip (ikon merah) untuk pemain lain
     N.SET_MODEL_AS_NO_LONGER_NEEDED(r.model)
   end
 
-  -- pasang baju/wajah teman sesuai data dari dia (ulang kalau datanya berubah atau ped dibuat ulang)
-  if exists(ped) and skinTemanRaw and skinTerapan ~= skinTemanRaw and terapkanSkinTeman then
-    local ok = pcall(terapkanSkinTeman, ped, pedModel, skinTemanRaw)
-    skinTerapan = skinTemanRaw                 -- sukses atau data rusak: jangan diulang tiap frame
-    if not ok then log("roleplay: tampilan teman gagal dipasang") end
+  -- pasang baju/wajah pemain itu sesuai datanya (ulang kalau datanya berubah atau ped dibuat ulang)
+  if exists(P.ped) and P.skinRaw and P.skinTerapan ~= P.skinRaw and terapkanSkinTeman then
+    local ok = pcall(terapkanSkinTeman, P.ped, P.pedModel, P.skinRaw)
+    P.skinTerapan = P.skinRaw                  -- sukses atau data rusak: jangan diulang tiap frame
+    if not ok then log("roleplay: tampilan pemain gagal dipasang") end
   end
 
-  if veh and (not exists(veh) or vehModel ~= r.veh) then dropVeh() end
-  if CARRY and CARRY.temanDigendong and CARRY.temanDigendong() then return end   -- teman sedang kugendong: posisinya diatur carry.lua
+  if P.veh and (not exists(P.veh) or P.vehModel ~= r.veh) then dropVeh(P) end
+  if dekat and CARRY and CARRY.temanDigendong and CARRY.temanDigendong() then return end   -- sedang kugendong: posisinya diatur carry.lua
 
-  -- teman penumpang di mobil yang kusetir: dudukkan di kursi penumpang mobilku (posisi ikut mobil)
+  -- penumpang: dudukkan di kursi penumpang mobil yang dia naiki (mobil yang kusetir, atau mobil pemain lain di dekatnya)
   if r.veh == PENUMPANG then
     local me = N.PLAYER_PED_ID()
+    local tujuan
     if N.IS_PED_IN_ANY_VEHICLE(me, false) then
       local mv = N.GET_VEHICLE_PED_IS_IN(me, false)
-      if N.GET_VEHICLE_PED_IS_IN(ped, false) ~= mv then
-        local k = kursiKosong(mv, ped)
-        if k then N.SET_PED_INTO_VEHICLE(ped, mv, k) end
+      local mx, my, mz = N.GET_ENTITY_COORDS(mv, true)
+      if dist(mx, my, mz, r.x, r.y, r.z) < 12.0 then tujuan = mv end
+    end
+    if not tujuan then
+      local terbaik = 12.0
+      for _, Q in pairs(pemain) do
+        if Q ~= P and Q.veh and exists(Q.veh) then
+          local qx, qy, qz = N.GET_ENTITY_COORDS(Q.veh, true)
+          local dd = dist(qx, qy, qz, r.x, r.y, r.z)
+          if dd < terbaik then terbaik, tujuan = dd, Q.veh end
+        end
+      end
+    end
+    if tujuan then
+      if N.GET_VEHICLE_PED_IS_IN(P.ped, false) ~= tujuan then
+        local k = kursiKosong(tujuan, P.ped)
+        if k then N.SET_PED_INTO_VEHICLE(P.ped, tujuan, k) end
       end
       return
     end
   end
 
   if r.veh > 0 then
-    if not veh then
+    if not P.veh then
       if not loaded(r.veh) then return end
       local v = N.CREATE_VEHICLE(r.veh, tx, ty, tz, r.h, false, false, false)
       if not v or v == 0 then return end
-      veh, vehModel = v, r.veh
-      protect(veh)
+      P.veh, P.vehModel = v, r.veh
+      protect(P.veh)
       N.SET_MODEL_AS_NO_LONGER_NEEDED(r.veh)
     end
 
-    -- sopir teman tidak boleh direbut: pemain yang menyusul otomatis duduk di kursi penumpang
+    -- sopir tidak boleh direbut: pemain yang menyusul otomatis duduk di kursi penumpang
     local me = N.PLAYER_PED_ID()
-    N.SET_PED_CAN_BE_DRAGGED_OUT(ped, false)
-    N.SET_PED_STAY_IN_VEHICLE_WHEN_JACKED(ped, true)
-    if N.GET_PED_IN_VEHICLE_SEAT(veh, -1) == me then          -- terlanjur duduk di kursi sopir: pindah
-      local k = kursiKosong(veh, ped)
-      if k then N.SET_PED_INTO_VEHICLE(me, veh, k) end
-    elseif N.GET_VEHICLE_PED_IS_TRYING_TO_ENTER(me) == veh    -- baru menuju pintu sopir: belokkan ke kursi penumpang
+    N.SET_PED_CAN_BE_DRAGGED_OUT(P.ped, false)
+    N.SET_PED_STAY_IN_VEHICLE_WHEN_JACKED(P.ped, true)
+    if N.GET_PED_IN_VEHICLE_SEAT(P.veh, -1) == me then        -- terlanjur duduk di kursi sopir: pindah
+      local k = kursiKosong(P.veh, P.ped)
+      if k then N.SET_PED_INTO_VEHICLE(me, P.veh, k) end
+    elseif N.GET_VEHICLE_PED_IS_TRYING_TO_ENTER(me) == P.veh  -- baru menuju pintu sopir: belokkan ke kursi penumpang
        and N.GET_SEAT_PED_IS_TRYING_TO_ENTER(me) == -1
-       and now - lastSeatTask > 500 then
-      local k = kursiKosong(veh, ped)
+       and now - P.lastSeatTask > 500 then
+      local k = kursiKosong(P.veh, P.ped)
       if k then
-        lastSeatTask = now
-        N.TASK_ENTER_VEHICLE(me, veh, 10000, k, 1.0, 1, 0)
+        P.lastSeatTask = now
+        N.TASK_ENTER_VEHICLE(me, P.veh, 10000, k, 1.0, 1, 0)
       end
     end
-    if N.GET_PED_IN_VEHICLE_SEAT(veh, -1) ~= ped then N.SET_PED_INTO_VEHICLE(ped, veh, -1) end
-    local x, y, z = N.GET_ENTITY_COORDS(veh, true)
+    if N.GET_PED_IN_VEHICLE_SEAT(P.veh, -1) ~= P.ped then N.SET_PED_INTO_VEHICLE(P.ped, P.veh, -1) end
+    local x, y, z = N.GET_ENTITY_COORDS(P.veh, true)
     local k = dist(x, y, z, tx, ty, tz) > 8.0 and 1.0 or 0.25
-    N.SET_ENTITY_COORDS_NO_OFFSET(veh, x+(tx-x)*k, y+(ty-y)*k, z+(tz-z)*k, false, false, false)
-    N.SET_ENTITY_ROTATION(veh, r.rx, r.ry, r.rz, 2, true)
-    N.SET_ENTITY_VELOCITY(veh, r.vx, r.vy, r.vz)
+    N.SET_ENTITY_COORDS_NO_OFFSET(P.veh, x+(tx-x)*k, y+(ty-y)*k, z+(tz-z)*k, false, false, false)
+    N.SET_ENTITY_ROTATION(P.veh, r.rx, r.ry, r.rz, 2, true)
+    N.SET_ENTITY_VELOCITY(P.veh, r.vx, r.vy, r.vz)
     return
   end
 
-  local x, y, z = N.GET_ENTITY_COORDS(ped, true)
+  local x, y, z = N.GET_ENTITY_COORDS(P.ped, true)
   local err = dist(x, y, z, tx, ty, tz)
   local speed = math.sqrt(r.vx^2 + r.vy^2)
-  if err > 4.0 or N.IS_PED_IN_ANY_VEHICLE(ped, false) then
-    if N.IS_PED_IN_ANY_VEHICLE(ped, false) then N.CLEAR_PED_TASKS_IMMEDIATELY(ped) else N.CLEAR_PED_TASKS(ped) end
-    N.SET_ENTITY_COORDS_NO_OFFSET(ped, tx, ty, tz, false, false, false)
+  if err > 4.0 or N.IS_PED_IN_ANY_VEHICLE(P.ped, false) then
+    if N.IS_PED_IN_ANY_VEHICLE(P.ped, false) then N.CLEAR_PED_TASKS_IMMEDIATELY(P.ped) else N.CLEAR_PED_TASKS(P.ped) end
+    N.SET_ENTITY_COORDS_NO_OFFSET(P.ped, tx, ty, tz, false, false, false)
   elseif speed > 0.3 then
-    if now - lastTask > 250 then          -- jalan/lari dengan animasi
-      lastTask = now
+    if now - P.lastTask > 250 then          -- jalan/lari dengan animasi
+      P.lastTask = now
       local gait = speed < 2.2 and 1.0 or (speed < 4.5 and 2.0 or 3.0)
-      N.TASK_GO_STRAIGHT_TO_COORD(ped, r.x + r.vx*0.6, r.y + r.vy*0.6, r.z, gait, 1000, r.h, 0.1)
+      N.TASK_GO_STRAIGHT_TO_COORD(P.ped, r.x + r.vx*0.6, r.y + r.vy*0.6, r.z, gait, 1000, r.h, 0.1)
     end
   else
-    if err > 0.4 then N.SET_ENTITY_COORDS_NO_OFFSET(ped, tx, ty, tz, false, false, false) end
-    if now - lastTask > 250 then N.SET_ENTITY_HEADING(ped, r.h) end
+    if err > 0.4 then N.SET_ENTITY_COORDS_NO_OFFSET(P.ped, tx, ty, tz, false, false, false) end
+    if now - P.lastTask > 250 then N.SET_ENTITY_HEADING(P.ped, r.h) end
+  end
+end
+
+-- semua pemain lain: pilih yang terdekat, batasi jumlah ped yang dibuat, lalu perbarui satu per satu
+local function updateRemote(now)
+  local mx, my, mz = N.GET_ENTITY_COORDS(N.PLAYER_PED_ID(), true)
+  local daftar = {}
+  for id, P in pairs(pemain) do
+    if P.remote then
+      P.jarak = dist(mx, my, mz, P.remote.x, P.remote.y, P.remote.z)
+      daftar[#daftar + 1] = P
+    elseif P.pergi and now - P.pergi > 120000 then
+      pemain[id] = nil                         -- sudah lama pergi: lupakan
+    end
+  end
+  table.sort(daftar, function(a, b) return a.jarak < b.jarak end)
+
+  -- pemain terdekat; tidak berpindah-pindah kalau selisih kecil, dan terkunci selama gendong
+  local kunci = CARRY and CARRY.sedang and CARRY.sedang() and terdekat and terdekat.remote
+  if not kunci then
+    local calon = daftar[1]
+    if not (terdekat and terdekat.remote and (not calon or terdekat.jarak <= calon.jarak + 2.0)) then terdekat = calon end
+  end
+
+  for i, P in ipairs(daftar) do
+    if i <= MAKS_TAMPIL or P == terdekat then
+      updateSatu(now, P, P == terdekat)
+    elseif P.ped or P.veh then
+      dropPed(P); dropVeh(P)                   -- terlalu banyak orang: yang paling jauh tidak digambar
+    end
   end
 end
 
@@ -944,7 +1051,14 @@ end
 function ROLEPLAY.kirimResource(nomor) if aktif then native.udp_send(MAGIC .. "R" .. nomor) end end
 function ROLEPLAY.kirimGerak(payload) if aktif and idPemain then native.udp_send(MAGIC .. "G" .. idPemain .. " " .. payload) end end
 function ROLEPLAY.kirimChat(jenis, msg) if aktif and idPemain then native.udp_send(MAGIC .. "T" .. idPemain .. " " .. jenis .. " " .. msg) end end   -- jenis: "b" bisik, "i" iklan
-function ROLEPLAY.kirimJob(msg) if aktif and idPemain then native.udp_send(MAGIC .. "J" .. idPemain .. " " .. msg) end end
+-- tujuan: ID pemain, "*" (semua pemain), "~" (pemain yang melihatku). Tanpa tujuan: pengirim pesan yang sedang dibalas,
+-- kalau tidak ada: pemain terdekat.
+function ROLEPLAY.kirimJob(msg, tujuan)
+  if not (aktif and idPemain) then return end
+  tujuan = tujuan or balasKe or (terdekat and terdekat.remote and terdekat.id)
+  if not tujuan then return end
+  native.udp_send(MAGIC .. "J" .. idPemain .. " " .. tujuan .. " " .. msg)
+end
 
 -- simpan lapar/haus ke database PC (satu paket "W" bersama data karakter), tanpa menunggu balasan
 function ROLEPLAY.simpanStatus(lapar, haus)
@@ -1198,8 +1312,11 @@ local function keStoryMode()
   pcall(function()
     -- pemain bisa sedang duduk di mobil bayangan (penumpang): keluarkan dulu sebelum mobilnya dihapus
     local me = N.PLAYER_PED_ID()
-    if veh and exists(veh) and N.GET_VEHICLE_PED_IS_IN(me, false) == veh then N.CLEAR_PED_TASKS_IMMEDIATELY(me) end
-    remote = nil; skinTemanRaw = nil; gerakTemanRaw = nil; dropPed(); dropVeh()
+    for _, P in pairs(pemain) do
+      if P.veh and exists(P.veh) and N.GET_VEHICLE_PED_IS_IN(me, false) == P.veh then N.CLEAR_PED_TASKS_IMMEDIATELY(me) end
+    end
+    for _, P in pairs(pemain) do dropPed(P); dropVeh(P) end
+    pemain = {}; terdekat = nil
   end)
   pcall(native.udp_close)
   pcall(native.notify, "roleplay: " .. alasan .. "\nkembali ke story mode")
@@ -1353,7 +1470,7 @@ CreateThread(function()
     local resumed = now - lastFrame > 1000
     if resumed then lastServer = now end
     lastFrame = now
-    receive(now, resumed and 2000 or 32)      -- habis pause: kuras paket menumpuk supaya posisi teman langsung terbaru
+    receive(now, resumed and 2000 or 96)      -- habis pause: kuras paket menumpuk supaya posisi teman langsung terbaru
     if dikick or now - lastServer > MATI_MS then break end
     if resumed then afkSejak = now; afkPeringatan = false end   -- game sempat berhenti: bukan AFK
     if now - afkCek >= 200 then
