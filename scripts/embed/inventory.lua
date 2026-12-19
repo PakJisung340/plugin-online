@@ -671,3 +671,126 @@ CreateThread(function()
     Wait(0)
   end
 end)
+
+---------------------------------------------------------------- senjata: maksimal 3, tersimpan di database PC
+-- Daftar senjata yang dibawa (dengan sisa peluru) disimpan lewat ROLEPLAY.simpanSenjata dan dipulihkan tiap masuk Roleplay.
+-- Format di database: baris "wp_<nama tanpa weapon_>=<peluru>", mis. wp_pistol=120.
+-- Batas MAKS_SENJATA senjata sekaligus: senjata ke-4 dan seterusnya (yang paling baru diambil) otomatis dilepas.
+-- Perlengkapan armory polisi (ARSENAL di job.lua) TIDAK dihitung dan TIDAK disimpan selama duty polisi menyala,
+-- karena itu pinjaman dinas, bukan milik pribadi.
+local MAKS_SENJATA = 3
+local PENDEK, DARI_PENDEK, NAMA_TAMPIL = {}, {}, {}
+for i, d in ipairs(SENJATA) do
+  PENDEK[i] = (d[1]:lower():gsub("^weapon_", ""))
+  DARI_PENDEK[PENDEK[i]] = i
+  NAMA_TAMPIL[PENDEK[i]] = d[2]
+end
+local PINJAMAN_DUTY = { stungun = true, nightstick = true, flashlight = true, combatpistol = true,
+                        pumpshotgun = true, smg = true, carbinerifle = true }
+local SENJATA_CEK_MS, SENJATA_PELURU_MS, SENJATA_ULANG_MS = 1000, 5000, 30000
+
+local function onDuty() return JOB ~= nil and JOB.duty ~= nil and ya(JOB.duty()) end
+
+-- { nama pendek = peluru } semua senjata milik pribadi yang dikenali (pinjaman duty tidak ikut)
+local function senjataDiBadan(ped)
+  local t, duty = {}, onDuty()
+  for i = 1, #SENJATA do
+    local nama, h = PENDEK[i], HASH_SENJATA[i]
+    if not (duty and PINJAMAN_DUTY[nama]) and ya(N.HAS_PED_GOT_WEAPON(ped, h, false)) then
+      t[nama] = math.max(0, math.min(9999, math.floor(tonumber(N.GET_AMMO_IN_PED_WEAPON(ped, h)) or 0)))
+    end
+  end
+  return t
+end
+
+local function samaSet(a, b, denganPeluru)
+  for k, v in pairs(a) do if b[k] == nil or (denganPeluru and b[k] ~= v) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+
+local function urut(t)                       -- nama-nama dalam t, terurut abjad (hasil deterministik)
+  local k = {}
+  for nama in pairs(t) do k[#k + 1] = nama end
+  table.sort(k)
+  return k
+end
+
+CreateThread(function()
+  local fase, mulaiAt, coba, terakhir, kirimAt, peluruAt = 0, 0, 0, nil, 0, 0
+  local urutan = {}                          -- nama senjata menurut urutan diambil (yang terbaru paling belakang)
+  -- fase 0 = menunggu karakter siap, 1 = memulihkan dari database, 2 = memantau dan menyimpan
+  while true do
+    if aktif() and ROLEPLAY.siap and ROLEPLAY.siap() and not sekarat() then
+      local now = GetGameTimer()
+      local ped = N.PLAYER_PED_ID()
+      if fase == 0 then fase, mulaiAt, coba, urutan = 1, now, 0, {} end
+      if fase == 1 then
+        if now - mulaiAt >= 1500 + coba * 1000 then
+          local awal = ROLEPLAY.senjataAwal and ROLEPLAY.senjataAwal() or {}
+          local kurang, total = 0, 0
+          for _, nama in ipairs(urut(awal)) do
+            local i = DARI_PENDEK[nama]
+            if i and total < MAKS_SENJATA then
+              total = total + 1
+              if not ya(N.HAS_PED_GOT_WEAPON(ped, HASH_SENJATA[i], false)) then
+                N.GIVE_WEAPON_TO_PED(ped, HASH_SENJATA[i], awal[nama], false, false)
+                N.SET_PED_AMMO(ped, HASH_SENJATA[i], awal[nama])
+                kurang = kurang + 1
+              end
+            end
+          end
+          coba = coba + 1
+          if kurang == 0 or coba >= 3 then
+            log("senjata: dipulihkan " .. total .. " senjata dari database (percobaan " .. coba .. ")")
+            fase, kirimAt, peluruAt = 2, now, now
+            terakhir = senjataDiBadan(ped)
+            urutan = urut(terakhir)
+          end
+        end
+      elseif fase == 2 then
+        local sekarang = senjataDiBadan(ped)
+        -- perbarui urutan: yang hilang dibuang, yang baru ditaruh di belakang
+        local baru = {}
+        for _, nama in ipairs(urutan) do if sekarang[nama] ~= nil then baru[#baru + 1] = nama end end
+        local ada = {}
+        for _, nama in ipairs(baru) do ada[nama] = true end
+        for _, nama in ipairs(urut(sekarang)) do if not ada[nama] then baru[#baru + 1] = nama end end
+        urutan = baru
+        -- kelebihan: lepas yang paling baru diambil
+        if #urutan > MAKS_SENJATA then
+          for idx = #urutan, MAKS_SENJATA + 1, -1 do
+            local nama = urutan[idx]
+            N.REMOVE_WEAPON_FROM_PED(ped, HASH_SENJATA[DARI_PENDEK[nama]])
+            sekarang[nama] = nil
+            urutan[idx] = nil
+            notif("maksimal " .. MAKS_SENJATA .. " senjata\n" .. (NAMA_TAMPIL[nama] or nama) .. " dilepas")
+          end
+        end
+        local ubah = not samaSet(sekarang, terakhir or {}, false)
+        local ubahPeluru = not ubah and not samaSet(sekarang, terakhir or {}, true) and now - peluruAt >= SENJATA_PELURU_MS
+        if ubah or ubahPeluru or now - kirimAt >= SENJATA_ULANG_MS then
+          terakhir, kirimAt, peluruAt = sekarang, now, now
+          if ROLEPLAY.simpanSenjata then ROLEPLAY.simpanSenjata(sekarang) end
+        end
+      end
+    else
+      fase, terakhir = 0, nil
+    end
+    Wait(SENJATA_CEK_MS)
+  end
+end)
+
+-- Dipakai job.lua / jisung_admin.lua SEBELUM memberi senjata: false kalau sudah membawa MAKS_SENJATA senjata lain.
+-- Senjata yang sudah dimiliki (hanya tambah peluru) dan pinjaman armory polisi saat duty selalu boleh.
+function INVENTORY.bisaBawaSenjata(kode)
+  local nama = (tostring(kode):lower():gsub("^weapon_", ""))
+  if onDuty() and PINJAMAN_DUTY[nama] then return true end
+  if not DARI_PENDEK[nama] then return true end             -- senjata di luar daftar tidak dibatasi (tidak bisa dihitung)
+  local t = senjataDiBadan(N.PLAYER_PED_ID())
+  if t[nama] ~= nil then return true end
+  local n = 0
+  for _ in pairs(t) do n = n + 1 end
+  return n < MAKS_SENJATA
+end
+function INVENTORY.maksSenjata() return MAKS_SENJATA end
