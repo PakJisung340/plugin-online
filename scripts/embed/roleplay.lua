@@ -184,7 +184,12 @@ local function emptyFrame()
   if t - lastBersih >= 2000 then
     lastBersih = t
     local x, y, z = N.GET_ENTITY_COORDS(N.PLAYER_PED_ID(), true)
-    N.CLEAR_AREA_OF_VEHICLES(x, y, z, 250.0, false, false, false, false, false, false)
+    -- JANGAN menyapu kalau ada mobil pribadi di dekat sini: sapuan ini ikut menghapus mobil yang ditinggal pemiliknya
+    -- (inilah yang membuat mobil "hilang sendiri" begitu pemain turun). Lalu lintas NPC tetap nol lewat pengganda
+    -- kepadatan di atas, jadi sapuan hanya cadangan.
+    if not (DUNIA and DUNIA.adaDekat and DUNIA.adaDekat(x, y, z, 275.0)) then
+      N.CLEAR_AREA_OF_VEHICLES(x, y, z, 250.0, false, false, false, false, false, false)
+    end
     N.CLEAR_AREA_OF_PEDS(x, y, z, 250.0, 1)
   end
 end
@@ -246,7 +251,7 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" and d:sub(1, 7) ~= MAGIC .. "U" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
@@ -285,6 +290,13 @@ local function receive(now, maxPkt)
         end
       end
       papanPemain, versiPapan = baru, versiPapan + 1
+    end
+    if jenis == MAGIC .. "U" then                                   -- snapshot mobil pribadi di sekitar (mobil_dunia.lua)
+      local isiMobil = kumpulPotong("U", d:sub(8))
+      if isiMobil and DUNIA and DUNIA.snapshot then
+        local ok, e = pcall(DUNIA.snapshot, isiMobil)
+        if not ok then log("roleplay: DUNIA.snapshot error: " .. tostring(e)) end
+      end
     end
     if jenis == MAGIC .. "C" and ROLEPLAY.perintah then ROLEPLAY.perintah(d:sub(8)) end
     if jenis == MAGIC .. "T" and OBROLAN and OBROLAN.terima then OBROLAN.terima(d:sub(8)) end   -- bisik / iklan dari pemain lain
@@ -922,6 +934,7 @@ local function encodeSkin(male, v)
       out[#out+1] = "kend_" .. i .. "=" .. k.model
       out[#out+1] = "plat_" .. i .. "=" .. k.plat
       out[#out+1] = "wrn_" .. i .. "=" .. k.warna
+      if (k.luar or 0) == 1 then out[#out+1] = "luar_" .. i .. "=1" end   -- mobil sedang di luar garasi; kalau server mati, masuk Asuransi
     end
   end
   if invNow then                                                   -- inventory: satu baris "inv_<kode>=<jumlah>" per item
@@ -1075,7 +1088,7 @@ local function bacaBank(d)
   if b then return math.min(b, 999999999) end
 end
 
--- kendaraan milik: baris "kend_N=model", "plat_N=plat", "wrn_N=warna" (N = 1..20)
+-- kendaraan milik: baris "kend_N=model", "plat_N=plat", "wrn_N=warna", dan "luar_N=1" kalau sedang di luar garasi (N = 1..20)
 local function bacaKend(d)
   if not d then return nil end
   local t = {}
@@ -1083,7 +1096,8 @@ local function bacaKend(d)
     local m = tonumber(d:match("\nkend_" .. i .. "=(%d+)"))
     local p = tonumber(d:match("\nplat_" .. i .. "=(%d+)"))
     local w = tonumber(d:match("\nwrn_" .. i .. "=(%d+)"))
-    if m and p then t[#t + 1] = { model = math.tointeger(m), plat = math.tointeger(p), warna = math.tointeger(w or 0) or 0 } end
+    local lr = tonumber(d:match("\nluar_" .. i .. "=(%d+)"))
+    if m and p then t[#t + 1] = { model = math.tointeger(m), plat = math.tointeger(p), warna = math.tointeger(w or 0) or 0, luar = (lr == 1) and 1 or 0 } end
   end
   return t
 end
@@ -1092,7 +1106,7 @@ function ROLEPLAY.kendAwal() return kendAwal end
 -- dipanggil vehicleshop.lua tiap kepemilikan kendaraan berubah: ikut tersimpan di database PC bersama data karakter
 function ROLEPLAY.simpanKend(daftar)
   kendNow = {}
-  for i, k in ipairs(daftar or {}) do kendNow[i] = { model = k.model, plat = k.plat, warna = k.warna } end
+  for i, k in ipairs(daftar or {}) do kendNow[i] = { model = k.model, plat = k.plat, warna = k.warna, luar = k.luar } end
   if not (aktif and curSkin and idPemain) then return end
   native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. encodeSkin(curMale, curSkin))
 end
@@ -1133,6 +1147,8 @@ end
 -- pesan job ke teman (medis, borgol, bayar, dst). Relay meneruskannya apa adanya.
 function ROLEPLAY.kirimResource(nomor) if aktif then native.udp_send(MAGIC .. "R" .. nomor) end end
 function ROLEPLAY.kirimGerak(payload) if aktif and idPemain then native.udp_send(MAGIC .. "G" .. idPemain .. " " .. payload) end end
+-- laporan mobil pribadi (parkir / dikendarai / dihapus) ke relay; dipakai mobil_dunia.lua
+function ROLEPLAY.kirimMobil(payload) if aktif and idPemain then native.udp_send(MAGIC .. "U" .. idPemain .. " " .. payload) end end
 function ROLEPLAY.kirimChat(jenis, msg) if aktif and idPemain then native.udp_send(MAGIC .. "T" .. idPemain .. " " .. jenis .. " " .. msg) end end   -- jenis: "b" bisik, "i" iklan
 -- tujuan: ID pemain, "*" (semua pemain), "~" (pemain yang melihatku). Tanpa tujuan: pengirim pesan yang sedang dibalas,
 -- kalau tidak ada: pemain terdekat.
