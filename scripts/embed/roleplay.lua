@@ -197,7 +197,7 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
@@ -230,6 +230,7 @@ local function receive(now, maxPkt)
       papanPemain, versiPapan = baru, versiPapan + 1
     end
     if jenis == MAGIC .. "C" and ROLEPLAY.perintah then ROLEPLAY.perintah(d:sub(8)) end
+    if jenis == MAGIC .. "T" and OBROLAN and OBROLAN.terima then OBROLAN.terima(d:sub(8)) end   -- bisik / iklan dari pemain lain
     if jenis == MAGIC .. "J" and JOB and JOB.pesan then JOB.pesan(d:sub(8)) end
     if jenis == MAGIC .. "R" and RESOURCE and RESOURCE.paket then RESOURCE.paket(d:sub(8)) end   -- potongan resource server
     if #d == SIZE and d:sub(1, 7) == MAGIC .. "S" then
@@ -942,6 +943,7 @@ end
 -- pesan job ke teman (medis, borgol, bayar, dst). Relay meneruskannya apa adanya.
 function ROLEPLAY.kirimResource(nomor) if aktif then native.udp_send(MAGIC .. "R" .. nomor) end end
 function ROLEPLAY.kirimGerak(payload) if aktif and idPemain then native.udp_send(MAGIC .. "G" .. idPemain .. " " .. payload) end end
+function ROLEPLAY.kirimChat(jenis, msg) if aktif and idPemain then native.udp_send(MAGIC .. "T" .. idPemain .. " " .. jenis .. " " .. msg) end end   -- jenis: "b" bisik, "i" iklan
 function ROLEPLAY.kirimJob(msg) if aktif and idPemain then native.udp_send(MAGIC .. "J" .. idPemain .. " " .. msg) end end
 
 -- simpan lapar/haus ke database PC (satu paket "W" bersama data karakter), tanpa menunggu balasan
