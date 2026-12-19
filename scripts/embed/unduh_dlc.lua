@@ -26,14 +26,17 @@ local function berkasVer(nama) return "dlc_" .. nama .. "_ver" end
 
 local function pasang(nama)
   local s = st[nama]
-  if s.mount or not native.dlc_ada(nama) then return end
+  if s.mount then return end
+  local okAda, ada = pcall(native.dlc_ada, nama)
+  if not okAda then log("unduh_dlc: native.dlc_ada tidak ada - PRX belum dibuild ulang dari shv_lua.c terbaru") s.mount = true return end
+  if not ada then return end
   if GetGameTimer() - s.tCoba < 5000 then return end
   s.tCoba, s.coba = GetGameTimer(), s.coba + 1
   local awalan = "/data/GoldHEN/Roleplay/dlc/" .. nama .. "/"
   local ok, pesan = native.dlc_tambah(awalan)
   log("unduh_dlc: tambah " .. nama .. " -> " .. tostring(ok) .. " | " .. tostring(pesan))
   if not ok then
-    if s.coba >= 5 then s.mount = true; native.notify("dlc " .. nama .. ": gagal dipasang (" .. tostring(pesan) .. ")") end   -- berhenti mencoba
+    if s.coba >= 12 then s.mount = true; native.notify("dlc " .. nama .. ": gagal dipasang (" .. tostring(pesan) .. ")") end   -- berhenti mencoba
     return
   end
   s.mount = true
@@ -75,6 +78,7 @@ function UNDUH_DLC.paket(isi)
   if not s then return end
   i, total = tonumber(i), tonumber(total)
   if not (i and total) or total < 1 or total > MAKS_POTONG or i >= total then return end
+  if not s.logTerima then s.logTerima = true; log("unduh_dlc: server menjawab " .. nama .. " crc " .. crc .. ", potongan " .. total .. ", lokal " .. tostring(s.lokal)) end
   if crc == s.lokal then return end                          -- sudah terbaru
   local u = s.unduh
   if not u or u.crc ~= crc or u.total ~= total then
@@ -91,15 +95,17 @@ function UNDUH_DLC.paket(isi)
 end
 
 CreateThread(function()
+  log("unduh_dlc: script jalan")
   for _, nama in ipairs(DAFTAR) do
     st[nama] = { lokal = native.readfile(berkasVer(nama)), mount = false, coba = 0, tCoba = -100000, lastCek = -100000 }
   end
   while true do
     local now = GetGameTimer()
     if ROLEPLAY and ROLEPLAY.aktif() and ROLEPLAY.kirimFile and not native.readfile("dlc_off") then
+      if not UNDUH_DLC.logAktif then UNDUH_DLC.logAktif = true; log("unduh_dlc: roleplay aktif, mulai") end
       for _, nama in ipairs(DAFTAR) do
         local s = st[nama]
-        if s.lokal and not s.mount then pasang(nama) end    -- sudah punya salinan: pasang dulu, tidak perlu menunggu server
+        if not s.mount then pasang(nama) end                -- file sudah ada di PS4 (diunduh / disalin lewat FTP): pasang dulu, tidak perlu menunggu server
         local u = s.unduh
         if u then
           if now - u.kemajuan > TIMEOUT_MS then
@@ -115,6 +121,7 @@ CreateThread(function()
           end
         elseif now - s.lastCek >= CEK_MS then
           s.lastCek = now
+          if not s.logMinta then s.logMinta = true; log("unduh_dlc: minta " .. nama .. " ke server (versi lokal " .. tostring(s.lokal) .. ")") end
           ROLEPLAY.kirimFile(nama, 0)                       -- jawaban pertama menentukan: sama = diam, beda = unduh
         end
       end
