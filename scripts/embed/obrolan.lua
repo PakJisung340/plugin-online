@@ -26,7 +26,7 @@ local function tahan(c) return ya(N.IS_DISABLED_CONTROL_PRESSED(0, c)) end
 local TOMBOL_MOD   = 205     -- L1 (ditahan)
 local TOMBOL_RADIAL = 206    -- R1 (L1 + R1 membuka radial)
 local IKLAN_AKTIF  = true
-local BERITA_WAJIB_DUTY = false   -- true: Berita Langit Job hanya saat duty
+local BERITA_WAJIB_DUTY = true   -- true: Berita Langit Job hanya saat duty
 local TAG_BERITA   = "BLJ"   -- awalan tersembunyi di paket iklan (relay lama tetap meneruskannya sebagai iklan)
 local MAKS_PESAN   = 90      -- karakter (sama dengan batas relay)
 local JEDA_MS      = 2000    -- jeda antar pesan (relay juga membatasi)
