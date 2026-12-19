@@ -5,10 +5,10 @@
 -- Cara pakai di game (tombol PS4):
 --   * Semua job WHITELIST: didapat dari admin (menu jisung_admin > Player List > Atur job) atau direkrut oleh
 --     pemain yang sudah ada di job itu (L1 + SEGITIGA dekat teman > "Rekrut teman"). Job Center hanya untuk berhenti kerja.
---   * Markas job (ikon di peta): berdiri di lingkaran, tekan SEGITIGA: duty ON/OFF, pilih kendaraan, simpan kendaraan, armory.
+--   * Markas job (ikon di peta): berdiri di lingkaran, tekan D-pad KANAN: duty ON/OFF, pilih kendaraan, simpan kendaraan, armory.
 --   * Helipad polisi (lingkaran kedua di markas polisi): ambil helikopter saat duty.
 --   * L1 + SEGITIGA di mana saja: menu job (info, rekrut, tagihan, menu khusus job, berhenti kerja).
---   * Di lapangan, SEGITIGA dekat teman / kendaraan = aksi job:
+--   * Di lapangan, D-pad KANAN dekat teman / kendaraan = aksi job:
 --       Polisi   : interaksi warga (cek ID, borgol, seret, masukkan/keluarkan mobil, denda), interaksi kendaraan
 --                  (buka kunci, sita), taruh objek (kerucut, barikade, paku ban).
 --       Medis    : tolong pasien (revive), obati kecil / besar, masukkan ke ambulans.
@@ -29,7 +29,7 @@ local N = Native
 ---------------------------------------------------------------- pengaturan
 local START_UANG     = 500        -- uang pemain baru
 local GAJI_MS        = 600000     -- gaji dibayar tiap ini selama duty (10 menit)
-local TOMBOL         = 204        -- SEGITIGA
+local TOMBOL_MENU    = 204        -- SEGITIGA: dipakai hanya bersama L1 (menu job). Tombol aksi: AKSI.tekan() di bawah
 local RADIUS         = 1.8        -- jarak berdiri di lingkaran
 local TARIF_DASAR    = 50         -- taxi (antar teman): argo awal
 local TARIF_METER    = 0.08       -- taxi (antar teman): tambahan per meter ($8 per 100 m)
@@ -92,7 +92,7 @@ local OBJEK_DEF = {   -- kode (dikirim ke teman) = { model, nama }
 }
 
 -- warung UMUM: siapa pun (tanpa job, tanpa NPC) bisa beli makanan dan minuman dengan uangnya sendiri.
--- Berdiri di lingkaran hijau, tekan SEGITIGA. Barang masuk inventory (L1 + D-pad bawah). Harga memakai daftar BARANG di bawah.
+-- Berdiri di lingkaran hijau, tekan D-pad KANAN. Barang masuk inventory (L1 + D-pad bawah). Harga memakai daftar BARANG di bawah.
 -- Beda dengan Warung Pedagang (markas job Pedagang): itu khusus Pedagang yang sedang duty, bukan warung umum.
 local WARUNG = {
   { x = 25.7,   y = -1347.3, z = 29.5 },   -- 24/7 Strawberry
@@ -115,6 +115,24 @@ local function aktif() return ROLEPLAY ~= nil and ROLEPLAY.aktif() end
 local function sekarat() return KEMATIAN ~= nil and KEMATIAN.sekarat end
 local function tekan(c) return ya(N.IS_DISABLED_CONTROL_JUST_PRESSED(0, c)) end
 local function tahan(c) return ya(N.IS_DISABLED_CONTROL_PRESSED(0, c)) end
+
+-- Tombol aksi (ATM, bank, markas job, dealer, warung, aksi job): D-pad KANAN tanpa L1.
+-- Dipakai juga oleh bank.lua dan vehicleshop.lua (job.lua dimuat lebih dulu). Tidak aktif saat sekarat, menu pause,
+-- atau ada menu lain yang terbuka (inventory, admin, obrolan, bank, dealer, menu job) karena D-pad dipakai menu itu.
+AKSI = { kode = 175 }
+function AKSI.tekan()
+  if not ya(N.IS_DISABLED_CONTROL_JUST_PRESSED(0, AKSI.kode)) then return false end
+  if ya(N.IS_DISABLED_CONTROL_PRESSED(0, 205)) then return false end       -- L1 + kanan = menunjuk (gerak.lua)
+  if KEMATIAN and KEMATIAN.sekarat then return false end                    -- sekarat: kanan = sinyal medis
+  if ya(N.IS_PAUSE_MENU_ACTIVE()) then return false end
+  for _, m in ipairs({ { INVENTORY, "terbuka" }, { JISUNG_ADMIN, "terbuka" }, { OBROLAN, "sibuk" },
+                       { BANK, "terbuka" }, { VEHICLESHOP, "terbuka" }, { JOB, "menuTerbuka" } }) do
+    local t = m[1]
+    if t and t[m[2]] and t[m[2]]() then return false end
+  end
+  return true
+end
+
 local function lapor(s) native.notify(s) end
 local function ada(e) return e ~= nil and e ~= 0 and ya(N.DOES_ENTITY_EXIST(e)) end
 local function samaModel(a, b)
@@ -1144,21 +1162,21 @@ local function gambarHud()
 end
 
 local function tindakanLapangan()
-  -- return label prompt, fungsi yang dijalankan saat SEGITIGA; nil kalau tidak ada aksi
+  -- return label prompt, fungsi yang dijalankan saat D-pad KANAN; nil kalau tidak ada aksi
   if bekerja(3) and dekatTeman(3.0) then
-    if pasienDekat() then return "[Segitiga] Tolong pasien", aksiMedis end
-    return "[Segitiga] Menu medis", menuMedis
+    if pasienDekat() then return "[D-pad Kanan] Tolong pasien", aksiMedis end
+    return "[D-pad Kanan] Menu medis", menuMedis
   end
   if bekerja(1) then
-    if dekatTeman(3.0) or kendaraanTerdekat() then return "[Segitiga] Menu polisi", menuPolisi end
+    if dekatTeman(3.0) or kendaraanTerdekat() then return "[D-pad Kanan] Menu polisi", menuPolisi end
   end
   if bekerja(5) then
-    if dekatTeman(3.0) then return "[Segitiga] Jual ke teman", menuJual end
+    if dekatTeman(3.0) then return "[D-pad Kanan] Jual ke teman", menuJual end
   end
   if bekerja(2) then
-    if dalamFlatbed() then return "[Segitiga] Flatbed: " .. (ada(muatan) and "turunkan" or "naikkan"), aksiFlatbed end
+    if dalamFlatbed() then return "[D-pad Kanan] Flatbed: " .. (ada(muatan) and "turunkan" or "naikkan"), aksiFlatbed end
     local v = kendaraanTerdekat()
-    if v then return "[Segitiga] Menu mekanik", function() menuMekanik(v) end end
+    if v then return "[D-pad Kanan] Menu mekanik", function() menuMekanik(v) end end
   end
 end
 
@@ -1215,20 +1233,20 @@ CreateThread(function()
         elseif tekan(202) then jawabTawaran(false)
         elseif GetGameTimer() - tawaran.at > TAWARAN_MS then jawabTawaran(false) end
       elseif not sibuk then
-        if tahan(205) and tekan(TOMBOL) then
+        if tahan(205) and tekan(TOMBOL_MENU) then
           menuUmum()
         else
           local titik = titikDekat()
           if titik then
             N.DISABLE_CONTROL_ACTION(0, 23, true)
-            teks("[Segitiga] " .. titik[2], 0.5, 0.9, 0.42, 255)
-            if tekan(TOMBOL) then titik[3]() end
+            teks("[D-pad Kanan] " .. titik[2], 0.5, 0.9, 0.42, 255)
+            if AKSI.tekan() then titik[3]() end
           else
             local label, fn = tindakanLapangan()
             if label then
               N.DISABLE_CONTROL_ACTION(0, 23, true)
               teks(label, 0.5, 0.9, 0.42, 255)
-              if tekan(TOMBOL) then CreateThread(fn) end
+              if AKSI.tekan() then CreateThread(fn) end
             end
           end
         end
