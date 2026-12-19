@@ -263,9 +263,31 @@ local function potong(s, maks)
 end
 
 -- ikon di dalam kotak (lebar kotak = pecahan layar horizontal, tinggi kotak = pecahan vertikal)
+-- item tanpa foto (bahan kerja, beberapa senjata): kotak warna + singkatan nama, supaya tetap terlihat di slot
+local function ikonPengganti(kode, l, t, kw, kh)
+  local nama = (ITEM[kode] and ITEM[kode].nama) or tostring(kode):gsub("^WEAPON_", ""):gsub("_", " ")
+  local huruf = nama:gsub("[^%w]", ""):sub(1, 2):upper()
+  local h = 0
+  for i = 1, #kode do h = (h * 31 + kode:byte(i)) % 360 end
+  -- warna dari hash kode (HSV sederhana, terang sedang) -> tiap item punya warna tetap yang berbeda
+  local f = h / 60
+  local x = 1 - math.abs(f % 2 - 1)
+  local r, g, b = 0, 0, 0
+  if f < 1 then r, g, b = 1, x, 0 elseif f < 2 then r, g, b = x, 1, 0 elseif f < 3 then r, g, b = 0, 1, x
+  elseif f < 4 then r, g, b = 0, x, 1 elseif f < 5 then r, g, b = x, 0, 1 else r, g, b = 1, 0, x end
+  local function c(v) return math.floor(70 + v * 110) end
+  local sisi = math.min(kh, kw * ASPECT) * 0.78
+  local w = sisi / ASPECT
+  local l0, t0 = l + (kw - w) / 2, t + (kh - sisi) / 2
+  rect(l0, t0, w, sisi, c(r), c(g), c(b), 255)
+  bingkai(l0, t0, w, sisi, 255, 255, 255, 60)
+  local skala = math.max(0.4, math.min(1.2, sisi * 7))     -- huruf ikut ukuran kotak (slot kecil / panel rincian)
+  teks(huruf, l0 + w / 2, t0 + sisi / 2 - skala * 0.02, skala, 255, nil, nil, "t")
+end
+
 local function ikon(kode, l, t, kw, kh, besar)
   local ik = muatIkon(kode, besar)
-  if not ik then return end
+  if not ik then ikonPengganti(kode, l, t, kw, kh) return end
   local gw, gh = ik[1], ik[2]
   local cy = math.min(kh / gh, kw * ASPECT / gw)
   local cx = cy / ASPECT
