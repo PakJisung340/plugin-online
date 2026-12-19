@@ -46,6 +46,7 @@ local jobAwal, jobNow                         -- {job=,uang=}: dari database PC 
 local statusAwal, statusNow                   -- {lapar=,haus=}: dari database PC / nilai terakhir
 local invAwal, invNow                         -- inventory {kode=jumlah}: dari database PC / nilai terakhir (diatur inventory.lua)
 local bankAwal, bankNow                       -- saldo bank (angka): dari database PC / nilai terakhir (diatur bank.lua)
+local kendAwal, kendNow                       -- kendaraan milik pemain { {model=,plat=,warna=}, ... }: dari database PC / nilai terakhir (diatur vehicleshop.lua)
 local idPemain
 ROLEPLAY = { admin = false }                     -- jembatan ke jisung_admin.lua
 -- Selama keluar sesi (keStoryMode) script lain TETAP melihat aktif() = true, jadi pembersihan mereka tidak jalan:
@@ -718,6 +719,13 @@ local function encodeSkin(male, v)
   if statusNow then out[#out+1] = "lapar=" .. statusNow.lapar; out[#out+1] = "haus=" .. statusNow.haus end
   if jobNow then out[#out+1] = "job=" .. jobNow.job; out[#out+1] = "uang=" .. jobNow.uang end
   if bankNow then out[#out+1] = "bank=" .. bankNow end
+  if kendNow then                                                  -- kendaraan milik (vehicleshop.lua): kend_N=model, plat_N=plat, wrn_N=warna
+    for i, k in ipairs(kendNow) do
+      out[#out+1] = "kend_" .. i .. "=" .. k.model
+      out[#out+1] = "plat_" .. i .. "=" .. k.plat
+      out[#out+1] = "wrn_" .. i .. "=" .. k.warna
+    end
+  end
   if invNow then                                                   -- inventory: satu baris "inv_<kode>=<jumlah>" per item
     local kode = {}
     for k, n in pairs(invNow) do if n > 0 and k:match("^[a-z0-9]+$") then kode[#kode+1] = k end end
@@ -854,6 +862,28 @@ local function bacaBank(d)
   if b then return math.min(b, 999999999) end
 end
 
+-- kendaraan milik: baris "kend_N=model", "plat_N=plat", "wrn_N=warna" (N = 1..20)
+local function bacaKend(d)
+  if not d then return nil end
+  local t = {}
+  for i = 1, 20 do
+    local m = tonumber(d:match("\nkend_" .. i .. "=(%d+)"))
+    local p = tonumber(d:match("\nplat_" .. i .. "=(%d+)"))
+    local w = tonumber(d:match("\nwrn_" .. i .. "=(%d+)"))
+    if m and p then t[#t + 1] = { model = math.tointeger(m), plat = math.tointeger(p), warna = math.tointeger(w or 0) or 0 } end
+  end
+  return t
+end
+
+function ROLEPLAY.kendAwal() return kendAwal end
+-- dipanggil vehicleshop.lua tiap kepemilikan kendaraan berubah: ikut tersimpan di database PC bersama data karakter
+function ROLEPLAY.simpanKend(daftar)
+  kendNow = {}
+  for i, k in ipairs(daftar or {}) do kendNow[i] = { model = k.model, plat = k.plat, warna = k.warna } end
+  if not (aktif and curSkin and idPemain) then return end
+  native.udp_send(MAGIC .. "W" .. idPemain .. "\n" .. encodeSkin(curMale, curSkin))
+end
+
 function ROLEPLAY.jobAwal() return jobAwal end
 function ROLEPLAY.bankAwal() return bankAwal end
 -- dipanggil bank.lua tiap saldo bank berubah: ikut tersimpan di database PC bersama data karakter
@@ -902,13 +932,15 @@ local function loadSkin(id)
     jobAwal = bacaJob(data)
     invAwal = bacaInv(data)
     bankAwal = bacaBank(data)
+    kendAwal = bacaKend(data)
+    kendNow = kendAwal                   -- supaya simpan karakter sebelum vehicleshop.lua jalan tidak menghapus kendaraan
     bankNow = bankAwal                   -- supaya simpan karakter sebelum bank.lua jalan tidak menghapus saldo
     invNow = invAwal                     -- supaya simpan karakter sebelum inventory.lua jalan tidak menghapus isinya
     jobNow = jobAwal                     -- supaya simpan karakter sebelum job.lua jalan tidak menghapus job dan uang
     return true, decodeSkin(data)
   end
   -- tidak ada di players.json = pemain baru. Cadangan di PS4 sengaja diabaikan.
-  namaPemain, statusAwal, jobAwal, jobNow, invAwal, invNow, bankAwal, bankNow = nil, nil, nil, nil, nil, nil, nil, nil
+  namaPemain, statusAwal, jobAwal, jobNow, invAwal, invNow, bankAwal, bankNow, kendAwal, kendNow = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
   return true
 end
 
