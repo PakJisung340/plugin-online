@@ -5,7 +5,7 @@
 --   Menunjuk     : tahan L1 + tekan D-pad KANAN. Tekan lagi untuk berhenti. Arah jari mengikuti kamera.
 --
 -- Tombol sengaja tidak bentrok dengan yang sudah dipakai: L1+X (menu admin), L1+D-pad atas (scoreboard),
--- L1+SEGITIGA (menu job), SEGITIGA (aksi job), D-pad kanan tanpa L1 (sinyal ke medis saat sekarat).
+-- L1+SEGITIGA (menu job), D-pad kanan tanpa L1 (aksi job, bank, dealer; saat sekarat = sinyal ke medis).
 -- Sinkron: status ketiganya dikirim ke relay (paket "G") dan diterapkan ke ped teman di layar masing-masing.
 -- Relay.py harus versi yang meneruskan paket "G"; relay lama tetap jalan, hanya animasi teman tidak terlihat.
 
