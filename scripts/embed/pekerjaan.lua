@@ -451,6 +451,19 @@ end
 local kend = nil          -- { v, trailer, spawner, kaution, hpMaks }
 local sibuk = false       -- sedang bekerja (progres) atau mengurus kendaraan
 
+-- ikut didaftarkan sebagai kendaraan dinas supaya sapuan mobil kosong di roleplay.lua tidak menghapusnya saat pemain turun
+do
+  local lama = JOB.kendaraanDinas
+  function JOB.kendaraanDinas()
+    local t = lama and lama() or {}
+    if kend then
+      if ada(kend.v) then t[#t + 1] = kend.v end
+      if ada(kend.trailer) then t[#t + 1] = kend.trailer end
+    end
+    return t
+  end
+end
+
 local function kondisiMesin(k)
   if not ada(k.v) then return 0.0 end
   local h = tonumber(N.GET_VEHICLE_ENGINE_HEALTH(k.v)) or 0.0
