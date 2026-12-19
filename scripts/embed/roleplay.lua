@@ -111,7 +111,8 @@ local function delete(fn, e)
 end
 
 local function dropPed(P) if not P then return end; delete(N.DELETE_PED, P.ped);     P.ped, P.pedModel, P.skinTerapan = nil, nil, nil end
-local function dropVeh(P) if not P then return end; delete(N.DELETE_VEHICLE, P.veh); P.veh, P.vehModel = nil, nil end
+local function dropVeh(P) if not P then return end; delete(N.DELETE_VEHICLE, P.veh); P.veh, P.vehModel = nil, nil; if PVP and PVP.lepasMobil then PVP.lepasMobil(P) end end
+ROLEPLAY.dropPed = dropPed                     -- dipakai pvp.lua: ped tiruan yang mati dibuat ulang
 
 local function ambilPemain(id)
   local P = pemain[id]
@@ -251,7 +252,7 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" and d:sub(1, 7) ~= MAGIC .. "U" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" and d:sub(1, 7) ~= MAGIC .. "U" and d:sub(1, 7) ~= MAGIC .. "d" and d:sub(1, 7) ~= MAGIC .. "k" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
@@ -290,6 +291,17 @@ local function receive(now, maxPkt)
         end
       end
       papanPemain, versiPapan = baru, versiPapan + 1
+    end
+    if jenis == MAGIC .. "k" then                                   -- kondisi mobil pemain lain (mesin, bodi, tangki): asap / rusak ikut terlihat
+      local id, e, b, t = d:sub(8):match("^(%x+) (%d+) (%d+) (%d+)$")
+      if id then ambilPemain(id).kond = { e = tonumber(e) + 0.0, b = tonumber(b) + 0.0, t = tonumber(t) + 0.0 } end
+    end
+    if jenis == MAGIC .. "d" and PVP and PVP.terima then            -- aku kena damage dari pemain lain
+      local atk, jn, a, b, c = d:sub(8):match("^(%x+) ([pv]) (%d+) (%d+) (%d+)$")
+      if atk then
+        local ok, e = pcall(PVP.terima, atk, jn, tonumber(a), tonumber(b), tonumber(c))
+        if not ok then log("roleplay: PVP.terima error: " .. tostring(e)) end
+      end
     end
     if jenis == MAGIC .. "U" then                                   -- snapshot mobil pribadi di sekitar (mobil_dunia.lua)
       local isiMobil = kumpulPotong("U", d:sub(8))
@@ -374,7 +386,7 @@ local function updateSatu(now, P, dekat)
     local p = N.CREATE_PED(26, r.model, tx, ty, tz, r.h, false, false)
     if not p or p == 0 then return end
     P.ped, P.pedModel = p, r.model
-    protect(P.ped)
+    if PVP and PVP.lindungiPed then PVP.lindungiPed(P.ped) else protect(P.ped) end     -- pvp.lua: bisa dilukai pemain lain
     N.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(P.ped, true)
     dressFreemode(P.ped, r.model)
     -- tidak ada blip (ikon merah) untuk pemain lain
@@ -425,7 +437,7 @@ local function updateSatu(now, P, dekat)
       local v = N.CREATE_VEHICLE(r.veh, tx, ty, tz, r.h, false, false, false)
       if not v or v == 0 then return end
       P.veh, P.vehModel = v, r.veh
-      protect(P.veh)
+      if PVP and PVP.lindungiMobil then PVP.lindungiMobil(P.veh) else protect(P.veh) end   -- pvp.lua: bisa rusak karena tembakan
       N.SET_MODEL_AS_NO_LONGER_NEEDED(r.veh)
     end
 
@@ -496,6 +508,10 @@ local function updateRemote(now)
   for i, P in ipairs(daftar) do
     if i <= MAKS_TAMPIL or P == terdekat then
       updateSatu(now, P, P == terdekat)
+      if PVP and PVP.perbarui then
+        local ok, e = pcall(PVP.perbarui, now, P)
+        if not ok then log("roleplay: PVP.perbarui error: " .. tostring(e)) end
+      end
     elseif P.ped or P.veh then
       dropPed(P); dropVeh(P)                   -- terlalu banyak orang: yang paling jauh tidak digambar
     end
@@ -1148,6 +1164,9 @@ end
 function ROLEPLAY.kirimResource(nomor) if aktif then native.udp_send(MAGIC .. "R" .. nomor) end end
 function ROLEPLAY.kirimGerak(payload) if aktif and idPemain then native.udp_send(MAGIC .. "G" .. idPemain .. " " .. payload) end end
 -- laporan mobil pribadi (parkir / dikendarai / dihapus) ke relay; dipakai mobil_dunia.lua
+-- damage ke pemain lain "<id korban> <p|v> <a> <b> <c>" dan kondisi mobil yang kusetir "<mesin> <bodi> <tangki>"; dipakai pvp.lua
+function ROLEPLAY.kirimDamage(payload) if aktif and idPemain then native.udp_send(MAGIC .. "d" .. idPemain .. " " .. payload) end end
+function ROLEPLAY.kirimKondisi(payload) if aktif and idPemain then native.udp_send(MAGIC .. "k" .. idPemain .. " " .. payload) end end
 function ROLEPLAY.kirimMobil(payload) if aktif and idPemain then native.udp_send(MAGIC .. "U" .. idPemain .. " " .. payload) end end
 function ROLEPLAY.kirimChat(jenis, msg) if aktif and idPemain then native.udp_send(MAGIC .. "T" .. idPemain .. " " .. jenis .. " " .. msg) end end   -- jenis: "b" bisik, "i" iklan
 -- tujuan: ID pemain, "*" (semua pemain), "~" (pemain yang melihatku). Tanpa tujuan: pengirim pesan yang sedang dibalas,
@@ -1611,6 +1630,10 @@ CreateThread(function()
     if now - lastSend >= SEND_MS then lastSend = now; sendState() end
     if now - lastSkin >= SKIN_MS then lastSkin = now; kirimSkin() end
     updateRemote(now)
+    if PVP and PVP.tick then
+      local ok, e = pcall(PVP.tick, now)
+      if not ok then log("roleplay: PVP.tick error: " .. tostring(e)) end
+    end
     Wait(0)
   end
   keStoryMode()
