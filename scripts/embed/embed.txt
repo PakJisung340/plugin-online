@@ -16,6 +16,7 @@ pekerjaan.lua
 bank.lua
 vehicleshop.lua
 garasi.lua
+mobil_dunia.lua
 resource.lua
 jisung_admin.lua
 carry.lua
