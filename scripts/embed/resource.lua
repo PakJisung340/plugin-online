@@ -160,7 +160,7 @@ CreateThread(function()
 end)
 
 ---------------------------------------------------------------- tes pack DLC (HANYA aktif kalau file flag ada)
--- Buat /data/GoldHEN/Roleplay/dlc_test.txt berisi:
+-- Buat /data/GoldHEN/scripthook/cinema/dlc_test.txt (BUKAN folder Roleplay: native.readfile hanya memetakan nama "mabar_*" ke Roleplay) berisi:
 --   baris 1: awalan path pack, berakhir "/", contoh /data/GoldHEN/Roleplay/dlc/uji/   (di dalamnya harus ada dlc.rpf)
 --   baris 2 (opsional): kata "proses" -> setelah pack diterima, daftar pack juga diproses (mount + setup2.xml)
 -- Tahap 1 hanya mendaftarkan pack. Tahap 2 (proses) adalah yang berisiko crash kalau dlc.rpf bukan format PS4 yang benar.
