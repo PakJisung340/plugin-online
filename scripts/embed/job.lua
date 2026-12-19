@@ -842,7 +842,7 @@ function JOB.bukaJobCenter() if not menu then menuJobCenter() end end      -- di
 
 function menuJobCenter()
   local item = {}
-  for _, j in ipairs(JOBS) do                       -- job bebas dulu (esx_joblisting), whitelist di bawahnya
+  for _, j in ipairs(JOBS) do                       -- hanya job bebas (esx_joblisting)
     if j.bebas then
       local tanda = state.job == j.id and "  (job-mu)" or ""
       item[#item + 1] = { j.nama .. tanda, function()
@@ -852,14 +852,7 @@ function menuJobCenter()
       end }
     end
   end
-  for _, j in ipairs(JOBS) do
-    if not j.bebas then
-      local tanda = state.job == j.id and "  (job-mu)" or ""
-      item[#item + 1] = { j.nama .. " (whitelist)  gaji " .. rupiah(j.gaji) .. tanda, function()
-        lapor(j.nama .. " itu whitelist.\nminta admin menetapkannya,\natau direkrut anggota " .. j.nama)
-      end }
-    end
-  end
+  -- job whitelist (Polisi, Mechanic, Medis, Taxi, Pedagang) sengaja tidak ditampilkan di Job Center: ditetapkan admin / direkrut anggota
   if state.job > 0 then item[#item + 1] = { "Berhenti kerja", function() ambilJob(0) end } end
   if PEKERJAAN and PEKERJAAN.masukGedung then item[#item + 1] = { "Masuk gedung San Andreas Times", function() PEKERJAAN.masukGedung() end } end
   item[#item + 1] = { "Tutup", function() end }
