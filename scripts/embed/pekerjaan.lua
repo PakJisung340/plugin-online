@@ -244,6 +244,8 @@ local function tekan(c) return ya(N.IS_DISABLED_CONTROL_JUST_PRESSED(0, c)) end
 local function ada(e) return e ~= nil and e ~= 0 and ya(N.DOES_ENTITY_EXIST(e)) end
 local function me() return N.PLAYER_PED_ID() end
 local function lapor(s) native.notify(s) end
+-- jejak crash: satu baris ke roleplay.log SEBELUM native berisiko, supaya baris terakhir sebelum game mati menunjuk penyebabnya
+local function jejak(t) if type(log) == "function" then pcall(log, "pekerjaan: " .. t) end end
 local function jarak(ax, ay, az, bx, by, bz) return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2 + (az - bz) ^ 2) end
 pcall(function() math.randomseed(GetGameTimer()) end)
 
@@ -347,12 +349,14 @@ end
 local function muatKantor()
   if idKantor() and kantorIpl then pinKantor(); return true end
   for _, nama in ipairs(IPL_KANTOR_DAFTAR) do
+    jejak("kantor: REQUEST_IPL " .. nama)
     pcall(function() N.REQUEST_IPL(nama) end)
     if tungguKantor(1500) then
       kantorIpl = nama
       pinKantor()
       return true
     end
+    jejak("kantor: REMOVE_IPL " .. nama .. " (tidak memunculkan interior)")
     pcall(function() N.REMOVE_IPL(nama) end)      -- tidak memunculkan interior: cabut, coba kandidat berikutnya
   end
   return false
@@ -385,14 +389,17 @@ local IPL_LOKASI = {
 }
 
 local function siapkanSemuaIpl()
+  jejak("siapkanSemuaIpl mulai")
   for _, g in ipairs(IPL_LOKASI) do
     if g.aktif then
       Wait(500)                       -- jeda antar grup supaya streaming tidak menumpuk
+      jejak("ipl mulai: " .. g.nama)
       pcall(function()
-        for _, n in ipairs(g.hapus or {}) do N.REMOVE_IPL(n) end
-        for _, n in ipairs(g.muat or {}) do N.REQUEST_IPL(n) end
+        for _, n in ipairs(g.hapus or {}) do jejak("  REMOVE_IPL " .. n); N.REMOVE_IPL(n) end
+        for _, n in ipairs(g.muat or {}) do jejak("  REQUEST_IPL " .. n); N.REQUEST_IPL(n) end
       end)
       for _, c in ipairs(g.pin or {}) do
+        jejak("  pin interior " .. c[1] .. "," .. c[2])
         pcall(function()
           local id = N.GET_INTERIOR_AT_COORDS(c[1] + 0.0, c[2] + 0.0, c[3] + 0.0)
           if id and id ~= 0 then N.PIN_INTERIOR_IN_MEMORY(id); N.REFRESH_INTERIOR(id) end
@@ -409,6 +416,7 @@ end
 
 local function pindah(ke)
   local ped = me()
+  jejak("pindah ke " .. ke.x .. "," .. ke.y .. "," .. ke.z)
   local kekantor = math.abs(ke.x - KANTOR_XYZ.x) < 40.0 and math.abs(ke.y - KANTOR_XYZ.y) < 40.0 and ke.z > 150.0
   -- tujuan di dalam gedung Arcadius: pastikan IPL + interiornya termuat dulu supaya tidak jatuh ke ruang kosong
   local ada = true
@@ -593,6 +601,7 @@ local function kerja(d, zn)
   if zn.gps then N.SET_NEW_WAYPOINT(zn.gps.x + 0.0, zn.gps.y + 0.0) end   -- langkah berikutnya
   local _, idJob = dataJob()
   local def = animasiKerja(idJob, zn.label)
+  jejak("kerja job " .. tostring(idJob) .. " '" .. tostring(zn.label) .. "' anim " .. tostring(def.skenario or def[1]))
   local main, skenario = false, def.skenario ~= nil
   if not ya(N.IS_PED_IN_ANY_VEHICLE(ped, false)) then
     if skenario then
@@ -680,10 +689,15 @@ local function pasangBlipJob(d, id)
   hapusBlipJob()
   blipUntuk = id
   local g = d.ruangGanti
-  blipsJob[1] = buatBlip(g.x, g.y, g.z, d.sprite, d.warna, g.nama)
-  for _, z in ipairs(d.zona) do
-    if z.blip then blipsJob[#blipsJob + 1] = buatBlip(z.x, z.y, z.z, d.sprite, d.warna, z.blipNama or z.label) end
+  jejak("blip job " .. tostring(id) .. ": ruang ganti")
+  blipsJob[1] = buatBlip(g.x, g.y, g.z, d.sprite, d.warna, g.nama or "Ruang Ganti")
+  for i, z in ipairs(d.zona) do
+    if z.blip then
+      jejak("blip job " .. tostring(id) .. ": zona " .. i)
+      blipsJob[#blipsJob + 1] = buatBlip(z.x, z.y, z.z, d.sprite, d.warna, z.blipNama or z.label or "Titik Kerja")   -- nama tidak boleh nil
+    end
   end
+  jejak("blip job " .. tostring(id) .. ": selesai (" .. #blipsJob .. ")")
 end
 
 ---------------------------------------------------------------- zona: marker, prompt, aksi
@@ -723,6 +737,7 @@ local function jalankanZona(d, zn)
 end
 
 CreateThread(function()
+  local jejakJob = false
   local terakhirJob, terakhirDuty, terakhirKerja = nil, nil, nil
   local ipl = false
   while true do
@@ -737,6 +752,7 @@ CreateThread(function()
 
       local d, id = dataJob()
       local duty = JOB and JOB.duty and JOB.duty()
+      if id ~= jejakJob then jejakJob = id; jejak("job sekarang " .. tostring(id) .. " duty=" .. tostring(duty)) end
 
       -- ganti job / duty OFF: kendaraan kerja disimpan (jaminan kembali), blip diganti
       if kend and (terakhirJob ~= id or (terakhirDuty and not duty and not (d and d.tanpaDuty))) and not sibuk then
