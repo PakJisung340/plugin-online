@@ -331,9 +331,12 @@ local function progres(label, ms, dict, anim)
     N.DISABLE_ALL_CONTROL_ACTIONS(0)
     if tekan(202) then selesai = false; break end
     local f = (GetGameTimer() - t0) / ms
-    N.DRAW_RECT(0.5, 0.9, 0.22, 0.02, 0, 0, 0, 190)
-    N.DRAW_RECT(0.39 + 0.11 * f, 0.9, 0.22 * f, 0.012, 240, 240, 240, 255)
-    teks(label, 0.5, 0.855, 0.42, 255)
+    if PROGRES and PROGRES.gambar then PROGRES.gambar(label, f)      -- tampilan progressBars (notif.lua)
+    else
+      N.DRAW_RECT(0.5, 0.9, 0.22, 0.02, 0, 0, 0, 190)
+      N.DRAW_RECT(0.39 + 0.11 * f, 0.9, 0.22 * f, 0.012, 240, 240, 240, 255)
+      teks(label, 0.5, 0.855, 0.42, 255)
+    end
     Wait(0)
   end
   N.CLEAR_PED_TASKS(me())
