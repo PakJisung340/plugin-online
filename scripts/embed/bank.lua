@@ -398,10 +398,11 @@ end
 local BINGKAI_GELAP = { 20, 20, 20 }
 local function bingkaiPilihan(x, y, w, h, tipis, pilih)
   if pilih then
-    garis(x, y, w, h, 5, BINGKAI_GELAP, 255)
-    R(x, y, w, 2, C.putih); R(x, y + h - 2, w, 2, C.putih); R(x, y, 2, h, C.putih); R(x + w - 2, y, 2, h, C.putih)
+    garis(x, y, w, h, 6, BINGKAI_GELAP, 255)
+    R(x, y, w, 3, C.putih); R(x, y + h - 3, w, 3, C.putih); R(x, y, 3, h, C.putih); R(x + w - 3, y, 3, h, C.putih)
   else
-    garis(x, y, w, h, 2, tipis, 255)
+    garis(x, y, w, h, 3, tipis, 255)
+    R(x, y, w, 1, C.putih, 90); R(x, y + h - 1, w, 1, C.putih, 90); R(x, y, 1, h, C.putih, 90); R(x + w - 1, y, 1, h, C.putih, 90)
   end
 end
 
@@ -484,8 +485,8 @@ local function layarUmum(u)
   T(nama, 100, 192, 25, C.nama)
   T(S.saldo, 100, 238, 16, C.teks)
   local m = tostring(floor(saldo))
-  T(m, 100, 286, 60, C.uang)
-  T("$", 100 + lebar(m, 60) + 14, 286, 60, C.dolar)
+  T(m, 100, 282, 36, C.uang)
+  T("$", 100 + lebar(m, 36) + 10, 282, 36, C.dolar)
   -- tiga tombol
   tombol(603, 119, 236, 77, "biru", S.setor_t, S.setor_s, "uang", "uang", u.sel == 1)
   tombol(603, 212, 236, 77, "ungu", S.tarik_t, S.tarik_s, "kartu", "kartu", u.sel == 2)
@@ -509,7 +510,7 @@ end
 local function kotakInput(x, y, w, tanya, pilih, bisa)
   sombra(x, y, w, 147); R(x, y, w, 147, C.putih)
   T(tanya, x + 30, y + 40, 17, C.teks)
-  if bisa then bingkaiPilihan(x, y, w, 147, { 170, 170, 170 }, pilih) end
+  if bisa then bingkaiPilihan(x, y, w, 147, { 120, 120, 120 }, pilih) end
 end
 
 local function layarSub(u)
@@ -523,13 +524,13 @@ local function layarSub(u)
   local teksNilai, warna = nilai > 0 and (tostring(nilai) .. " $") or "0 $", nilai > 0 and C.uang or C.hijau
   if L == "transfer" then
     kotakInput(60, 256, 360, S.tanya_transfer, u.sel == 2, true)
-    T(teksNilai, 240, 341, 35, warna, "tengah")
+    T(teksNilai, 240, 341, 26, warna, "tengah")
     kotakInput(480, 256, 360, S.tanya_ke, false)
     local ada = ROLEPLAY and ROLEPLAY.teman and ROLEPLAY.teman()
-    T(ada and S.ke_ada or S.ke_kosong, 660, 341, 28, ada and C.uang or C.hijau, "tengah")
+    T(ada and S.ke_ada or S.ke_kosong, 660, 341, 24, ada and C.uang or C.hijau, "tengah")
   else
     kotakInput(60, 256, 780, S["tanya_" .. L], u.sel == 2, true)
-    T(teksNilai, 450, 341, 60, warna, "tengah")
+    T(teksNilai, 450, 341, 38, warna, "tengah")
     local info = L == "setor" and (S.info_tunai .. uang(JOB and JOB.uang and JOB.uang() or 0)) or (S.info_saldo .. uang(saldo))
     T(info, 810, 286, 15, C.abuTeks, "kanan")
   end
