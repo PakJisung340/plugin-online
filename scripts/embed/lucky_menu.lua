@@ -393,7 +393,7 @@ end
 
 -- kategori SIM (jsfour: drive = car, drive_bike = bike, drive_truck = truck). Mobil selalu; Motor kalau punya motor
 -- dari dealer (VEHICLESHOP.milik). Kategori truk belum dipakai (belum ada data lisensi truk di PS4).
-local function kategoriSim()
+local function kategoriDaftar()
   local daftar = { "Mobil" }
   if VEHICLESHOP and VEHICLESHOP.milik and N.IS_THIS_MODEL_A_BIKE then
     for _, k in ipairs(VEHICLESHOP.milik()) do
@@ -401,8 +401,10 @@ local function kategoriSim()
       if m and ya(N.IS_THIS_MODEL_A_BIKE(m & 0xFFFFFFFF)) then daftar[#daftar + 1] = "Motor"; break end
     end
   end
-  return table.concat(daftar, ", ")
+  return daftar
 end
+
+local function kategoriSim() return table.concat(kategoriDaftar(), ", ") end
 
 local kartuAktif = false
 
@@ -458,11 +460,18 @@ end
 -- jenis: "ktp" | "sim" | "senjata". Tampil sampai O / X ditekan atau 7 detik.
 -- Tata letak mengikuti jsfour-idcard: nama (144,54) 18px; tgl lahir / kelamin / tinggi (144 / 234 / 294, 109); daftar lisensi (374,109);
 -- tanda tangan (152,177) font tulisan tangan. Teks tetap pada gambar asli digambar ulang karena kotak warna tidak cukup tajam untuk huruf kecil.
-local function lihatKartu(jenis)
+local function lihatKartu(jenis, data)
   if kartuAktif then return end
   kartuAktif = true
-  local nama, id = dataSaya()
-  local d = identitas(nama, id)
+  local nama, d, daftarLisensi
+  if data then                                   -- kartu milik pemain lain yang ditunjukkan kepadaku
+    nama, d, daftarLisensi = data.nama, data, data.lisensi
+  else
+    local id
+    nama, id = dataSaya()
+    d = identitas(nama, id)
+    daftarLisensi = kategoriDaftar()
+  end
   local mulai = GetGameTimer()
   local kiri, atas = 0.5 - KARTU_W / 2, 0.5 - KARTU_H / 2
   local gambar = jenis == "ktp" and "idcard" or (jenis == "sim" and "license" or "firearm")
@@ -471,7 +480,7 @@ local function lihatKartu(jenis)
   local PUTIH = { 255, 255, 255 }
   local lisensi = {}
   if jenis == "sim" then
-    for k in kategoriSim():gmatch("[^,]+") do lisensi[#lisensi + 1] = (k:gsub("^%s+", "")):upper() end
+    for _, k in ipairs(daftarLisensi) do lisensi[#lisensi + 1] = k:upper() end
   end
   while GetGameTimer() - mulai < 7000 and aktif() and not sekarat() do
     N.DISABLE_ALL_CONTROL_ACTIONS(0)
@@ -524,31 +533,86 @@ local function lihatKartu(jenis)
 end
 
 local terakhirTunjuk = -100000
+local JARAK_TUNJUK = 5.0          -- meter: pemain lain harus sedekat ini untuk diperlihatkan kartu
 
--- sama dengan versi aslinya: "me Menunjukan ktp" + anim beri-terima, lalu kartu diperlihatkan.
--- Pemain di sekitar (20 m) mendapat pesan lewat kanal bisik, kartu sendiri juga tampil di layarmu.
+-- pemain lain di sekitar (terdekat dulu): { id = ID relay, no = nomor ID di kota, nama =, jarak = }
+local function pemainDekat()
+  local hasil = {}
+  if not (ROLEPLAY and ROLEPLAY.semua) then return hasil end
+  local papan = {}
+  for _, p in ipairs(ROLEPLAY.papan and ROLEPLAY.papan() or {}) do papan[tostring(p.id)] = p end
+  for id, P in pairs(ROLEPLAY.semua()) do
+    if P.remote and P.jarak and P.jarak <= JARAK_TUNJUK and not P.pergi then
+      local info = papan[tostring(id)]
+      hasil[#hasil + 1] = { id = tostring(id), no = info and info.no and tostring(info.no) or "?", nama = info and info.nama and tostring(info.nama) or "Warga", jarak = P.jarak }
+    end
+  end
+  table.sort(hasil, function(a, b) return a.jarak < b.jarak end)
+  return hasil
+end
+
+-- daftar pilihan kalau ada lebih dari satu pemain di sekitar. Atas/bawah pilih, X kirim, O batal. Hasil: item daftar atau nil.
+local function pilihTarget(daftar, judul)
+  local sel, mulai = 1, GetGameTimer()
+  while GetGameTimer() - mulai < 20000 and aktif() and not sekarat() do
+    N.DISABLE_ALL_CONTROL_ACTIONS(0)
+    local H = 0.075 + #daftar * 0.040
+    local W = 0.26
+    rectC(0.5, 0.5, W + 0.006 / ASPECT, H + 0.012, 20, 20, 20, 230)
+    rectC(0.5, 0.5, W, H, 30, 36, 46, 245)
+    teks(judul, 0.5, 0.5 - H / 2 + 0.010, 0.40, 255)
+    for i, it in ipairs(daftar) do
+      local y = 0.5 - H / 2 + 0.055 + (i - 1) * 0.040
+      if i == sel then rectC(0.5, y + 0.016, W - 0.012 / ASPECT, 0.036, WARNA_HOVER[1], WARNA_HOVER[2], WARNA_HOVER[3], 200) end
+      teksKartu("ID " .. it.no, 0.5 - W / 2 + 0.014 / ASPECT, y, 0.36, 255, 255, 255, true)
+      teksKartu(it.nama:sub(1, 16), 0.5 - W / 2 + 0.075, y, 0.36, 255, 255, 255, true)
+      teksKartu(string.format("%.0f m", it.jarak), 0.5 + W / 2 - 0.045, y, 0.34, 200, 200, 200, true)
+    end
+    teks("ATAS/BAWAH: pilih   X: tunjukkan   O: batal", 0.5, 0.5 + H / 2 + 0.012, 0.28, 255)
+    Wait(0)
+    if tekan(172) or tekan(188) then sel = sel > 1 and sel - 1 or #daftar; suara() end
+    if tekan(173) or tekan(187) then sel = sel < #daftar and sel + 1 or 1; suara() end
+    if GetGameTimer() - mulai > 300 then
+      if tekan(TOMBOL_BATAL) then return nil end
+      if tekan(TOMBOL_PILIH) then return daftar[sel] end
+    end
+  end
+  return nil
+end
+
+local function bersih(str, maks) return ((tostring(str):gsub("[^%w ]", "")):sub(1, maks)) end
+
+-- pesan ke pemain tujuan (paket "J", huruf/angka/spasi, maks 80 karakter):
+-- "kartu <k|s|g> <DDMMYYYY> <L|P> <tinggi cm> <bit kategori: 1 mobil, 2 motor> <nama>"
+local function kirimKartu(jenis, target)
+  local nama, id = dataSaya()
+  local d = identitas(nama, id)
+  local kode = jenis == "ktp" and "k" or (jenis == "sim" and "s" or "g")
+  local kat = 1
+  for _, k in ipairs(kategoriDaftar()) do if k == "Motor" then kat = kat + 2 end end
+  ROLEPLAY.kirimJob(string.format("kartu %s %s %s %s %d %s", kode, d.lahir:gsub("/", ""), d.kelamin == "Perempuan" and "P" or "L",
+    d.tinggi:match("%d+") or "170", kat, bersih(nama, 30)), target)
+end
+
+-- Tunjukkan kartu ke pemain lain di sekitar. Tidak ada pemain -> gagal. Satu pemain -> langsung dia. Banyak -> pilih per nomor ID.
 local function tunjukkan(jenis)
+  if kartuAktif then return end
   if GetGameTimer() - terakhirTunjuk < 2500 then lapor("Tunggu sebentar") return end
+  local judulJenis = jenis == "ktp" and "KTP" or (jenis == "sim" and "SIM" or "LISENSI SENJATA")
+  local dekat = pemainDekat()
+  if #dekat == 0 then lapor("Tidak ada pemain di sekitar untuk diperlihatkan " .. judulJenis) return end
+  local target = dekat[1]
+  if #dekat > 1 then
+    target = pilihTarget(dekat, "TUNJUKKAN " .. judulJenis .. " KE")
+    if not target then return end
+  end
   terakhirTunjuk = GetGameTimer()
-  local nama, id, job = dataSaya()
   local ped, dalam = disini()
   if not dalam and muatAnim("mp_common") then
     N.TASK_PLAY_ANIM(ped, "mp_common", "givetake2_a", 3.5, -8.0, 2000, 48, 0.0, false, false, false)
   end
-  if ROLEPLAY and ROLEPLAY.kirimChat then
-    local aman = (nama:gsub("[^%w %-%.]", ""))
-    local lahir = identitas(nama, id).lahir
-    local isi
-    if jenis == "ktp" then
-      isi = "menunjukkan KTP: " .. aman .. ", ID " .. id .. ", lahir " .. lahir .. ", " .. (job:gsub("[^%w %-%.]", ""))
-    elseif jenis == "sim" then
-      isi = "menunjukkan SIM: " .. aman .. ", ID " .. id .. ", lahir " .. lahir .. ", " .. kategoriSim()
-    else
-      isi = "menunjukkan lisensi senjata: " .. aman .. ", ID " .. id .. ", lahir " .. lahir
-    end
-    ROLEPLAY.kirimChat("b", isi:sub(1, 90))
-    if OBROLAN and OBROLAN.tambah then OBROLAN.tambah("b", nama, isi:sub(1, 90)) end
-  end
+  kirimKartu(jenis, target.id)
+  lapor("Menunjukkan " .. judulJenis .. " ke ID " .. target.no)
   lihatKartu(jenis)
 end
 
@@ -674,6 +738,23 @@ function LUCKY_MENU.terapkanLepas(ped, mask)          -- lepaskan perlengkapan s
   end
 end
 function LUCKY_MENU.terbuka() return terbuka end
+
+-- kartu pemain lain yang ditunjukkan kepadaku (dipanggil job.lua dari pesan "kartu ..."). isi: "<k|s|g> <DDMMYYYY> <L|P> <tinggi> <kat> <nama>"
+function LUCKY_MENU.terimaKartu(isi)
+  if kartuAktif or not aktif() or sekarat() then return end
+  local kode, tgl, kel, tinggi, kat, nama = tostring(isi):match("^(%a) (%d%d%d%d%d%d%d%d) (%a) (%d+) (%d) (.+)$")
+  if not kode then return end
+  local jenis = kode == "k" and "ktp" or (kode == "s" and "sim" or (kode == "g" and "senjata" or nil))
+  if not jenis then return end
+  local k = tonumber(kat) or 1
+  local lisensi = { "Mobil" }
+  if k >= 3 then lisensi[2] = "Motor" end
+  local data = { nama = bersih(nama, 30), lahir = tgl:sub(1, 2) .. "/" .. tgl:sub(3, 4) .. "/" .. tgl:sub(5), kelamin = kel == "P" and "Perempuan" or "Laki-laki",
+                 tinggi = bersih(tinggi, 3) .. " cm", lisensi = lisensi }
+  suara()
+  lapor("Seseorang menunjukkan " .. (jenis == "ktp" and "KTP" or (jenis == "sim" and "SIM" or "lisensi senjata")) .. " kepadamu")
+  CreateThread(function() lihatKartu(jenis, data) end)
+end
 
 -- posisi tengah irisan i dari n pada cincin ber-radius r (y), bulat di layar 16:9
 local function posisi(i, n, r)
