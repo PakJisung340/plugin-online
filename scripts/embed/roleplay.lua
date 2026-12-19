@@ -9,7 +9,7 @@ local FREEZE_MS = 700     -- data teman berhenti selama ini = dia sedang pause/b
 local KOSONGKAN = true    -- false = lalu lintas normal
 local BLOKIR_MOD = true   -- true = pemain yang memuat PRX di DAFTAR_BLOKIR tidak bisa Roleplay
 -- Nama modul yang diblokir, TANPA .prx/.sprx, huruf besar/kecil bebas. Modul lain dibiarkan.
-local DAFTAR_BLOKIR = { "scripthook", "beachmenu156", "velora", "oxagon_156", "dimz" }
+local DAFTAR_BLOKIR = { "scripthook", "beachmenu156", "velora", "oxagon_156", "dimz", "lsoplugin" }
 local CEK_MOD_MS = 5000   -- periksa ulang selama roleplay (PRX yang dimuat belakangan ikut tertangkap)
 local TANPA_PAUSE = true  -- true = pause/map tidak membekukan dunia (seperti GTA Online). Matikan kalau game error
 local PING_MS   = 1000    -- cek server tiap 1 detik saat roleplay
