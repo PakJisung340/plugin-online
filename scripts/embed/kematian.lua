@@ -4,6 +4,9 @@
 --      mundur "koma dalam N detik". Sekarat = menunggu job medis; sistem job-nya menyusul (lihat KEMATIAN.tolong).
 --   2. Hitungan habis: koma. Layar menghitam, pemain dipindah ke rumah sakit terdekat dengan HP penuh
 --      (lapar dan haus juga diisi penuh), lalu layar terbuka dalam keadaan agak gelap dan perlahan terang.
+--   3. Kalau TIDAK ADA medis on duty di server: dokter NPC lokal (hanya terlihat di PS4 pemain yang sekarat)
+--      muncul, berjalan ke pemain, merawat dengan progress bar, lalu pemain bangun (setengah darah) dan
+--      dokternya hilang. Kalau ada medis on duty, dokter NPC tidak muncul.
 -- Aktif hanya selama Roleplay. Server mati / di-kick: semua dibersihkan dan tidak ada yang tersisa.
 
 local N = Native
@@ -16,6 +19,16 @@ local HP_SEKARAT    = 101     -- HP ditahan di sini selama sekarat (satu angka d
 local GELAP_ALPHA   = 170     -- gelapnya layar saat bangun di rumah sakit (0 terang .. 255 hitam penuh)
 local GELAP_MS      = 9000    -- lama layar gelap itu menghilang pelan-pelan
 local DICT, ANIM    = "dead", "dead_a"
+
+-- Dokter NPC lokal (hanya muncul kalau tidak ada medis on duty)
+local DOKTER_MODEL     = "s_m_m_doctor_01"
+local DOKTER_CADANGAN  = "s_m_m_paramedic_01"   -- dipakai kalau model di atas tidak ada
+local DOKTER_TUNGGU_MS = 6000     -- sekarat sekian ms dulu baru dokter muncul (beri waktu medis asli menanggapi)
+local DOKTER_JARAK     = 22.0     -- muncul sejauh ini dari pemain (di dalam interior: 3 m)
+local DOKTER_RAWAT_MS  = 8000     -- lama progress bar merawat
+local DOKTER_HILANG_MS = 1500     -- dokter menghilang sekian ms setelah pemain bangun
+local DOKTER_MACET_MS  = 25000    -- kalau dokter belum sampai setelah ini, dipindah ke dekat pemain
+local DOKTER_PERIKSA_MS = 3000    -- cek ulang daftar medis on duty tiap sekian ms
 
 -- Pemain dibawa ke rumah sakit yang paling dekat dengan tempat dia koma. Ubah koordinat di sini.
 local RUMAH_SAKIT = {
@@ -81,7 +94,13 @@ CreateThread(function()
     if aktif() then
       if KEMATIAN.sekarat then
         teks("KAMU SEKARAT", 0.5, 0.72, 0.9, 220, 30, 30)
-        teks("Menunggu medis datang", 0.5, 0.795, 0.55, 235, 235, 235)
+        if KEMATIAN.dokter == "rawat" then
+          teks("Dokter sedang menolongmu", 0.5, 0.795, 0.55, 120, 230, 120)
+        elseif KEMATIAN.dokter == "datang" then
+          teks("Dokter datang menolongmu", 0.5, 0.795, 0.55, 235, 235, 120)
+        else
+          teks("Menunggu medis datang", 0.5, 0.795, 0.55, 235, 235, 235)
+        end
         local s = math.max(0, math.ceil(sisaDetik))
         teks(string.format("Koma dalam %d:%02d", s // 60, s % 60), 0.5, 0.845, 0.45, 200, 200, 200)
         if infoSinyal and GetGameTimer() < infoSampai then
@@ -112,7 +131,105 @@ CreateThread(function()
   end
 end)
 
+---------------------------------------------------------------- dokter NPC lokal
+local dokter = nil                 -- { ped, fase = "datang" | "rawat", lahir, rawatAt }
+local bufDokter = native.alloc(4)
+
+-- true kalau ada pemain LAIN yang sedang bekerja sebagai Medis (job 3) dan duty
+local function adaMedisDuty()
+  local papan = ROLEPLAY.papan and ROLEPLAY.papan() or {}
+  for _, p in ipairs(papan) do
+    if p.job == 3 and p.duty then return true end
+  end
+  return false
+end
+
+local function adaPed(e) return e ~= nil and e ~= 0 and ya(N.DOES_ENTITY_EXIST(e)) end
+
+local function hapusPed(e)
+  if adaPed(e) then
+    N.SET_ENTITY_AS_MISSION_ENTITY(e, true, true)
+    native.poke(bufDokter, "i32", e)
+    N.DELETE_PED(bufDokter)
+  end
+end
+
+-- tunda = ms sebelum dokter dihapus (0 = langsung)
+local function hapusDokter(tunda)
+  local d = dokter
+  dokter = nil
+  KEMATIAN.dokter = nil
+  if not d then return end
+  if tunda and tunda > 0 then
+    CreateThread(function() Wait(tunda); hapusPed(d.ped) end)
+  else
+    hapusPed(d.ped)
+  end
+end
+
+local function minta_model_dokter()
+  local m = native.joaat(DOKTER_MODEL)
+  if not ya(N.IS_MODEL_IN_CDIMAGE(m)) then m = native.joaat(DOKTER_CADANGAN) end
+  N.REQUEST_MODEL(m)
+  return m
+end
+
+-- buat dokter di dekat pemain. return true kalau berhasil
+local function munculkanDokter(pasien)
+  local model = minta_model_dokter()
+  if not ya(N.HAS_MODEL_LOADED(model)) then return false end
+  local px, py, pz = N.GET_ENTITY_COORDS(pasien, true)
+  local dalam = (N.GET_INTERIOR_FROM_ENTITY(pasien) or 0) ~= 0
+  local jarak = dalam and 3.0 or DOKTER_JARAK
+  local x, y, z = N.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(pasien, 0.0, jarak, 0.0)
+  if not dalam then                                            -- cari permukaan tanah di titik itu
+    local out = native.alloc(4)
+    if N.GET_GROUND_Z_FOR_3D_COORD(x, y, pz + 3.0, out, false) then z = native.peek(out, "f32") else z = pz end
+    native.free(out)
+  else
+    z = pz
+  end
+  local h = N.GET_HEADING_FROM_VECTOR_2D(px - x, py - y)
+  local d = N.CREATE_PED(26, model, x, y, z, h, false, false)  -- false = hanya ada di PS4 ini (lokal)
+  N.SET_MODEL_AS_NO_LONGER_NEEDED(model)
+  if not d or d == 0 then return false end
+  N.SET_ENTITY_AS_MISSION_ENTITY(d, true, true)
+  N.SET_ENTITY_INVINCIBLE(d, true)
+  N.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(d, true)
+  N.SET_PED_FLEE_ATTRIBUTES(d, 0, false)
+  N.SET_PED_CAN_RAGDOLL(d, false)
+  N.SET_PED_CAN_BE_TARGETTED(d, false)
+  N.TASK_GO_TO_ENTITY(d, pasien, -1, 1.2, 2.0, 1073741824, 0)  -- berlari kecil ke pasien
+  N.SET_PED_KEEP_TASK(d, true)
+  dokter = { ped = d, fase = "datang", lahir = GetGameTimer(), rawatAt = 0 }
+  KEMATIAN.dokter = "datang"
+  log("kematian: dokter NPC muncul (tidak ada medis on duty)")
+  return true
+end
+
+local function mulaiRawat(pasien)
+  local d = dokter.ped
+  dokter.fase, dokter.rawatAt = "rawat", GetGameTimer()
+  KEMATIAN.dokter = "rawat"
+  N.CLEAR_PED_TASKS_IMMEDIATELY(d)
+  N.TASK_TURN_PED_TO_FACE_ENTITY(d, pasien, 800)
+  Wait(300)
+  if adaPed(d) then
+    N.TASK_START_SCENARIO_IN_PLACE(d, "CODE_HUMAN_MEDIC_TEND_TO_DEAD", 0, true)
+  end
+end
+
+local function gambarProgres(f)
+  if PROGRES and PROGRES.gambar then
+    PROGRES.gambar("Dokter sedang menolongmu", f)
+  else
+    N.DRAW_RECT(0.5, 0.93, 0.22, 0.02, 0, 0, 0, 190)
+    N.DRAW_RECT(0.39 + 0.11 * f, 0.93, 0.22 * f, 0.012, 240, 240, 240, 255)
+  end
+end
+
 local function bersihkan(ped)
+  hapusDokter(0)
   if KEMATIAN.sekarat and JOB and JOB.kabar then JOB.kabar("pulih") end   -- medis tahu pasien sudah tidak sekarat
   N.TRIGGER_SCREENBLUR_FADE_OUT(500)
   N.SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER(N.PLAYER_ID(), 1.0)
@@ -124,6 +241,7 @@ local function bersihkan(ped)
 end
 
 local function koma()
+  hapusDokter(0)
   N.TRIGGER_SCREENBLUR_FADE_OUT(1500)
   N.DO_SCREEN_FADE_OUT(1500)
   local t = GetGameTimer()
@@ -184,8 +302,14 @@ local function sekarat()
   N.SET_PED_TO_RAGDOLL(ped, RAGDOLL_MS, RAGDOLL_MS, 0, false, false, false)
   local cekAnim = 0
   local sinyalAt = -JEDA_SINYAL_MS
+  local dokterBatal, dokterMinta = false, false     -- batal = ada medis asli, dokter NPC tidak dipakai
+  local periksaAt, lastTick = 0, mulai
+  hapusDokter(0)
+  if ROLEPLAY.mintaPapan then ROLEPLAY.mintaPapan() end
   while aktif() do
     local now = GetGameTimer()
+    if dokter and dokter.fase == "rawat" then mulai = mulai + (now - lastTick) end   -- hitung mundur koma berhenti saat dirawat
+    lastTick = now
     sisaDetik = SEKARAT_DETIK - (now - mulai) / 1000.0
     if sisaDetik <= 0 or ditolong then break end
     ped = me()
@@ -207,6 +331,44 @@ local function sekarat()
       local hp = N.GET_ENTITY_HEALTH(ped)
       if type(hp) == "number" and hp ~= HP_SEKARAT then N.SET_ENTITY_HEALTH(ped, HP_SEKARAT) end   -- bar tetap kosong
     end
+    ---- dokter NPC lokal: hanya kalau tidak ada medis on duty
+    if not dokterBatal and not (dokter and dokter.fase == "rawat") then
+      if now - periksaAt > DOKTER_PERIKSA_MS then
+        periksaAt = now
+        if ROLEPLAY.mintaPapan then ROLEPLAY.mintaPapan() end
+        if adaMedisDuty() or KEMATIAN.sinyal == 2 then   -- ada medis asli (atau sudah menerima sinyal): dokter NPC batal
+          dokterBatal = true
+          hapusDokter(0)
+        end
+      end
+    end
+    if not dokterBatal then
+      if not dokter then
+        if now - mulai > DOKTER_TUNGGU_MS - 3000 and not dokterMinta then dokterMinta = true; minta_model_dokter() end
+        if now - mulai > DOKTER_TUNGGU_MS and ragdollSampai < now then munculkanDokter(ped) end
+      elseif not adaPed(dokter.ped) then
+        dokter = nil; KEMATIAN.dokter = nil                -- dokter hilang (dihapus game): buat lagi
+      elseif dokter.fase == "datang" then
+        local dx, dy, dz = N.GET_ENTITY_COORDS(dokter.ped, true)
+        local px, py, pz = N.GET_ENTITY_COORDS(ped, true)
+        local jauh = math.sqrt((dx - px) ^ 2 + (dy - py) ^ 2 + (dz - pz) ^ 2)
+        if jauh < 2.0 then
+          mulaiRawat(ped)
+        elseif now - dokter.lahir > DOKTER_MACET_MS then   -- dokter tersangkut: pindahkan ke samping pemain
+          local ox, oy, oz = N.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ped, 1.0, 0.0, 0.0)
+          N.SET_ENTITY_COORDS_NO_OFFSET(dokter.ped, ox, oy, oz, false, false, false)
+          dokter.lahir = now
+        end
+      elseif dokter.fase == "rawat" then
+        local f = (now - dokter.rawatAt) / DOKTER_RAWAT_MS
+        gambarProgres(math.min(1.0, f))
+        if f >= 1.0 then
+          ditolong = true                                  -- pemain bangun (setengah darah, lihat bawah)
+          tolongPenuh = false
+          KEMATIAN.dokter = nil
+        end
+      end
+    end
     if now > ragdollSampai and now - cekAnim > 200 then
       cekAnim = now
       if not ya(N.IS_PED_RAGDOLL(ped)) and not ya(N.IS_ENTITY_PLAYING_ANIM(ped, DICT, ANIM, 3)) then
@@ -219,7 +381,8 @@ local function sekarat()
     Wait(0)
   end
   if not aktif() then bersihkan(me()); return end        -- server mati / kick: tidak ada koma, bersihkan saja
-  if ditolong then                                       -- medis sampai: bangun di tempat, tanpa koma
+  if ditolong then                                       -- medis / dokter NPC sampai: bangun di tempat, tanpa koma
+    hapusDokter(DOKTER_HILANG_MS)                        -- dokter NPC menghilang setelah pemain hidup
     ped = me()
     N.CLEAR_PED_TASKS_IMMEDIATELY(ped)
     bersihkan(ped)
