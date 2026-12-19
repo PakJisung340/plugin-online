@@ -458,13 +458,13 @@ local function dutyOff()
 end
 
 local function ambilJob(id)
-  if type(log) == "function" then pcall(log, "job: ambilJob " .. tostring(id) .. " mulai") end
+  if type(log) == "function" then pcall(log, "roleplay: job: ambilJob " .. tostring(id) .. " mulai") end
   dutyOff()
   state.job = id
   simpan()
   local j = JOBS[id]
   lapor(j and ("kamu sekarang " .. j.nama) or "kamu sekarang pengangguran")
-  if type(log) == "function" then pcall(log, "job: ambilJob " .. tostring(id) .. " selesai") end
+  if type(log) == "function" then pcall(log, "roleplay: job: ambilJob " .. tostring(id) .. " selesai") end
 end
 
 function JOB.diborgol() return borgol end              -- dipakai carry.lua: yang diborgol tidak boleh menggendong / digendong
