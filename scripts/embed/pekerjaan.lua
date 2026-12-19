@@ -289,6 +289,45 @@ end
 local IPL_KANTOR = "ex_dt1_02_office_02b"
 local KANTOR_XYZ = { x = -141.1987, y = -620.913, z = 168.8205 }
 local kantorSiap = false
+
+-- Semua IPL untuk lokasi yang dipakai script plugin ini. aktif = false untuk mematikan satu grup. muat = IPL yang diminta,
+-- hapus = IPL versi lama / palsu yang dicabut, pin = titik interior yang ditahan di memori (supaya tidak hilang saat jauh).
+-- Lokasi tanpa IPL khusus (bank Fleeca / Pacific Standard, toko 24/7 / LTD / Rob's, garasi, Mount Zonah, Sandy Shores, Paleto) memang
+-- sudah tampil bawaan game, jadi tidak ada di sini. Showroom (shr_int) dimuat oleh vehicleshop.lua.
+local IPL_LOKASI = {
+  { nama = "Kantor Arcadius (Job Center / San Andreas Times)", aktif = true,
+    muat = { IPL_KANTOR }, pin = { { -141.1987, -620.913, 168.8205 } } },
+  { nama = "Kandang ayam (Tukang Jagal)", aktif = true,
+    hapus = { "CS1_02_cf_offmission" },
+    muat = { "CS1_02_cf_onmission1", "CS1_02_cf_onmission2", "CS1_02_cf_onmission3", "CS1_02_cf_onmission4" } },
+  { nama = "Pabrik pakaian (Penjahit)", aktif = true,
+    muat = { "id2_14_during_door", "id2_14_during1" } },
+  { nama = "Rumah Sakit Pillbox (job Medis)", aktif = true,
+    muat = { "RC12B_HospitalInterior" }, pin = { { 308.5, -594.0, 43.3 } } },
+  { nama = "Kamar mayat Pillbox", aktif = true,
+    muat = { "coronertrash", "Coroner_Int_on" }, pin = { { 275.4, -1361.0, 24.5 } } },
+  { nama = "Kantor Polisi Mission Row (job Polisi)", aktif = true,
+    hapus = { "SP1_10_fake_interior" },
+    muat = { "SP1_10_real_interior" }, pin = { { 440.7, -983.0, 30.7 } } },
+}
+
+local function siapkanSemuaIpl()
+  for _, g in ipairs(IPL_LOKASI) do
+    if g.aktif then
+      pcall(function()
+        for _, n in ipairs(g.hapus or {}) do N.REMOVE_IPL(n) end
+        for _, n in ipairs(g.muat or {}) do N.REQUEST_IPL(n) end
+      end)
+      for _, c in ipairs(g.pin or {}) do
+        pcall(function()
+          local id = N.GET_INTERIOR_AT_COORDS(c[1] + 0.0, c[2] + 0.0, c[3] + 0.0)
+          if id and id ~= 0 then N.PIN_INTERIOR_IN_MEMORY(id); N.REFRESH_INTERIOR(id) end
+        end)
+      end
+    end
+  end
+end
+
 local function siapkanKantor()
   pcall(function() N.REQUEST_IPL(IPL_KANTOR) end)
   pcall(function()
@@ -599,14 +638,9 @@ CreateThread(function()
   local ipl = false
   while true do
     if aktif() then
-      if not ipl then                       -- interior pekerjaan: kandang ayam (Tukang Jagal) dan pabrik pakaian (Penjahit)
+      if not ipl then                       -- semua IPL lokasi script (lihat IPL_LOKASI)
         ipl = true
-        pcall(function()
-          N.REMOVE_IPL("CS1_02_cf_offmission")
-          for _, n in ipairs({ "CS1_02_cf_onmission1", "CS1_02_cf_onmission2", "CS1_02_cf_onmission3", "CS1_02_cf_onmission4",
-                               "id2_14_during_door", "id2_14_during1" }) do N.REQUEST_IPL(n) end
-        end)
-        siapkanKantor()                     -- kantor Arcadius (Job Center / San Andreas Times)
+        siapkanSemuaIpl()
       end
 
       local d, id = dataJob()
