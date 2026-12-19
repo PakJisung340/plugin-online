@@ -5,6 +5,7 @@ hud.lua
 roleplay.lua
 scoreboard.lua
 status.lua
+ikon_item.lua
 inventory.lua
 tenang.lua
 gerak.lua
