@@ -1057,21 +1057,32 @@ end
 ---------------------------------------------------------------- warung (beli makanan dan minuman)
 local menuWarung
 
-local function beliWarung(b)
-  if state.uang < b.harga then lapor("uang tidak cukup\n" .. b.nama .. " " .. rupiah(b.harga)); return end
-  local keInv = INVENTORY ~= nil and INVENTORY.muat ~= nil and INVENTORY.muat(b.kode, 1)
-  if INVENTORY and INVENTORY.muat and not keInv then lapor("inventory penuh"); return end
-  JOB.kurangUang(b.harga)
+local function beliWarung(b, n)
+  n = math.max(1, math.floor(tonumber(n) or 1))
+  local total = b.harga * n
+  if state.uang < total then lapor("uang tidak cukup\n" .. b.nama .. " x" .. n .. "  " .. rupiah(total)); return false end
+  local keInv = INVENTORY ~= nil and INVENTORY.muat ~= nil and INVENTORY.muat(b.kode, n)
+  if INVENTORY and INVENTORY.muat and not keInv then lapor("inventory penuh"); return false end
+  JOB.kurangUang(total)
   if keInv then
-    INVENTORY.tambah(b.kode, 1)
+    INVENTORY.tambah(b.kode, n)
   elseif STATUS then
-    if b.lapar > 0 then STATUS.tambah("lapar", b.lapar) end
-    if b.haus > 0 then STATUS.tambah("haus", b.haus) end
+    for _ = 1, n do
+      if b.lapar > 0 then STATUS.tambah("lapar", b.lapar) end
+      if b.haus > 0 then STATUS.tambah("haus", b.haus) end
+    end
   end
-  lapor("kamu membeli " .. b.nama .. "\n-" .. rupiah(b.harga) .. (keInv and "\n(masuk inventory)" or ""))
+  lapor("kamu membeli " .. b.nama .. " x" .. n .. "\n-" .. rupiah(total) .. (keInv and "\n(masuk inventory)" or ""))
+  return true
 end
 
+-- Warung Umum: tampilan inventory dua panel (kiri inventory pribadi, kanan barang warung) lewat inventory.lua.
+-- Kalau inventory.lua tidak ada, jatuh ke menu job biasa.
 function menuWarung()
+  if INVENTORY and INVENTORY.bukaToko then
+    INVENTORY.bukaToko("WARUNG", BARANG, beliWarung)
+    return
+  end
   local item = {}
   for _, b in ipairs(BARANG) do
     item[#item + 1] = { b.nama .. "  " .. rupiah(b.harga), function() beliWarung(b); menuWarung() end }
