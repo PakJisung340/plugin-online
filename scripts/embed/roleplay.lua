@@ -37,7 +37,8 @@ local MAKS_TAMPIL = 16                        -- paling banyak segini ped pemain
 local balasKe                                 -- ID pengirim pesan job yang sedang diproses: balasan otomatis ke dia
 local penuhAt = -100000                       -- terakhir kali diberi tahu server penuh
 local terapkanSkinTeman                       -- fungsi pemasang baju/wajah (diisi di bawah)
-local SKIN_MS = 3000                          -- kirim tampilan karakterku ke pemain lain tiap 3 detik
+local SKIN_MS = 3000                          -- kirim ulang tampilan karakterku ke pemain lain paling jarang tiap 3 detik
+local SKIN_CEK_MS = 500                       -- cek tiap ini: kalau pakaianku berubah, langsung dikirim
 local akum = {}                               -- potongan daftar (papan skor / daftar admin) yang sedang dikumpulkan
 local friendBlip
 BLIP_AMAN = BLIP_AMAN or {}                  -- blip milik job.lua: tidak boleh disembunyikan hideBlips
@@ -1030,8 +1031,48 @@ local function skinEfektif()
   return v
 end
 
-local function kirimSkin()
-  if aktif and idPemain and curSkin then native.udp_send(MAGIC .. "V" .. idPemain .. " " .. ringkasSkin(curMale, skinEfektif())) end
+local kirimSkin
+do
+-- Baca pakaian yang BENAR-BENAR terpasang di pedku sekarang (rambut, kaus, baju, lengan, celana, sepatu, topeng, tas, kalung,
+-- topi, kacamata), jadi apa pun yang mengganti pakaian (menu Pakaian, seragam, script lain) ikut terkirim ke pemain lain.
+-- Wajah / warna kulit / overlay tetap dari curSkin (tidak bisa dibaca balik dengan aman).
+local function bil(x) x = tonumber(x); return x and math.floor(x) or nil end
+local KOMP_LIVE = { { "hair_1", "hair_2", 2 }, { "tshirt_1", "tshirt_2", 8 }, { "torso_1", "torso_2", 11 },
+                    { "pants_1", "pants_2", 4 }, { "shoes_1", "shoes_2", 6 } }
+local KOMP_POLOS = { { "arms", 3 }, { "mask_1", 1 }, { "bags_1", 5 }, { "chain_1", 7 } }
+local PROP_LIVE  = { { "helmet_1", 0 }, { "glasses_1", 1 } }
+local function skinLive()
+  local dasar = skinEfektif()
+  if not dasar then return nil end
+  local me = N.PLAYER_PED_ID()
+  local m = signed(N.GET_ENTITY_MODEL(me) & 0xFFFFFFFF)
+  if m ~= signed(MODEL_PRIA) and m ~= signed(MODEL_WANITA) then return dasar end   -- bukan karakter freemode
+  local v = {}
+  for k, x in pairs(dasar) do v[k] = x end
+  for _, c in ipairs(KOMP_LIVE) do
+    local a, b = bil(N.GET_PED_DRAWABLE_VARIATION(me, c[3])), bil(N.GET_PED_TEXTURE_VARIATION(me, c[3]))
+    if a and b and a >= 0 and b >= 0 then v[c[1]], v[c[2]] = a, b end
+  end
+  for _, c in ipairs(KOMP_POLOS) do
+    local a = bil(N.GET_PED_DRAWABLE_VARIATION(me, c[2]))
+    if a and a >= 0 then v[c[1]] = a end
+  end
+  for _, c in ipairs(PROP_LIVE) do
+    local a = bil(N.GET_PED_PROP_INDEX(me, c[2]))
+    if a then v[c[1]] = a end                  -- -1 = tidak memakai
+  end
+  return v
+end
+
+local skinKirimRaw, skinKirimAt = nil, -100000
+kirimSkin = function(paksa)
+  if not (aktif and idPemain and curSkin) then return end
+  local raw = ringkasSkin(curMale, skinLive())
+  local now = GetGameTimer()
+  if not paksa and raw == skinKirimRaw and now - skinKirimAt < SKIN_MS then return end   -- tidak berubah: cukup tiap SKIN_MS
+  skinKirimRaw, skinKirimAt = raw, now
+  native.udp_send(MAGIC .. "V" .. idPemain .. " " .. raw)
+end
 end
 
 -- t = { m = {kunci = nilai}, f = {...} } atau nil (lepas). Dipanggil pekerjaan.lua saat duty ON / OFF.
@@ -1041,7 +1082,7 @@ function ROLEPLAY.pasangSeragam(t)
   local m = signed(N.GET_ENTITY_MODEL(N.PLAYER_PED_ID()) & 0xFFFFFFFF)
   if m ~= signed(MODEL_PRIA) and m ~= signed(MODEL_WANITA) then return end     -- bukan karakter freemode
   applySkin(skinEfektif())
-  kirimSkin()
+  kirimSkin(true)
 end
 function ROLEPLAY.lepasSeragam() ROLEPLAY.pasangSeragam(nil) end
 function ROLEPLAY.berseragam() return seragam ~= nil end
@@ -1665,7 +1706,7 @@ CreateThread(function()
     end
     if now - lastPing >= PING_MS then lastPing = now; pingKirim = now; native.udp_send(MAGIC .. "L" .. id) end
     if now - lastSend >= SEND_MS then lastSend = now; sendState() end
-    if now - lastSkin >= SKIN_MS then lastSkin = now; kirimSkin() end
+    if now - lastSkin >= SKIN_CEK_MS then lastSkin = now; kirimSkin() end
     updateRemote(now)
     if PVP and PVP.tick then
       local ok, e = pcall(PVP.tick, now)
