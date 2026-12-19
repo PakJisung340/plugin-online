@@ -174,6 +174,7 @@ end
 
 -- pesan: kalau UI terbuka tampil sebagai bar di atas panel (seperti #result di HTML), kalau tidak lewat notifikasi
 local function pesan(tipe, s)
+  if NOTIF and NOTIF.kirim then NOTIF.kirim(s, tipe == "ok" and "success" or "error"); return end   -- tampilan pNotify (notif.lua)
   if ui then alert = { tipe = tipe, s = (s:gsub("\n", "   ")), sampai = GetGameTimer() + 5000 }
   else lapor(s) end
 end
