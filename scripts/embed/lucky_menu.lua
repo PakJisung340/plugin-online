@@ -599,6 +599,12 @@ local function tunjukkan(jenis)
   if kartuAktif then return end
   if GetGameTimer() - terakhirTunjuk < 2500 then lapor("Tunggu sebentar") return end
   local judulJenis = jenis == "ktp" and "KTP" or (jenis == "sim" and "SIM" or "LISENSI SENJATA")
+  if ROLEPLAY and ROLEPLAY.mintaPapan and ROLEPLAY.versiPapan then      -- segarkan nama + nomor ID pemain (papan skor diisi relay hanya kalau diminta)
+    local v = ROLEPLAY.versiPapan()
+    ROLEPLAY.mintaPapan()
+    local t = GetGameTimer()
+    while ROLEPLAY.versiPapan() == v and GetGameTimer() - t < 600 do Wait(0) end
+  end
   local dekat = pemainDekat()
   if #dekat == 0 then lapor("Tidak ada pemain di sekitar untuk diperlihatkan " .. judulJenis) return end
   local target = dekat[1]
