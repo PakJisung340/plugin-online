@@ -652,12 +652,65 @@ local PINTU_TOKO = {
   "v_ilev_csr_door_l", "v_ilev_csr_door_r",
 }
 
+-- Pintu MLO buatan sendiri (car dealer dll.) memakai nama model yang tidak ada di daftar atas.
+-- Dua cara supaya tetap terbuka:
+--   1) PINTU_KUSTOM: tambahkan nama model atau angka hash pintunya (lihat baris "[pintu]" di log saat berdiri di depan pintu).
+--   2) Otomatis: di dalam AREA_PINTU_AUTO, benda yang sedang dihadap pemain (sinar 3 m ke depan) dibuka kuncinya
+--      walau namanya tidak diketahui. Model, koordinat, dan hash-nya dicatat di log sekali per pintu.
+local PINTU_KUSTOM = {
+  -- "nama_model_pintu", 123456789,
+}
+local AREA_PINTU_AUTO = {            -- { x, y, z, radius meter }
+  { -33.7, -1102.0, 25.4, 80.0 },    -- car dealer (sama dengan vehicleshop.lua: ShopEntering)
+}
+local function truthy_ya(v) return v == true or (type(v) == "number" and v ~= 0) end
+local pintuTercatat = {}
+local ptrPHit, ptrPAkhir, ptrPNormal, ptrPEnt
+
+local function dalamAreaPintu(x, y, z)
+  for _, a in ipairs(AREA_PINTU_AUTO) do
+    local dx, dy, dz = x - a[1], y - a[2], z - a[3]
+    if dx * dx + dy * dy + dz * dz <= a[4] * a[4] then return true end
+  end
+  return false
+end
+
+local function bukaPintuDihadap(ped, x, y, z)
+  if not dalamAreaPintu(x, y, z) then return end
+  local ok, err = pcall(function()
+    if not ptrPHit then
+      ptrPHit, ptrPAkhir, ptrPNormal, ptrPEnt = native.alloc(8), native.alloc(16), native.alloc(16), native.alloc(8)
+    end
+    native.poke(ptrPHit, "i32", 0)
+    native.poke(ptrPEnt, "i32", 0)
+    local x2, y2, z2 = N.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(ped, 0.0, 3.0, 0.3)
+    local ray = N.START_SHAPE_TEST_CAPSULE(x, y, z + 0.3, x2, y2, z2, 0.6, 16, ped, 7)
+    N.GET_SHAPE_TEST_RESULT(ray, ptrPHit, ptrPAkhir, ptrPNormal, ptrPEnt)
+    if native.peek(ptrPHit, "i32") == 0 then return end
+    local ent = native.peek(ptrPEnt, "i32")
+    if not ent or ent == 0 or not truthy_ya(N.IS_ENTITY_AN_OBJECT(ent)) then return end
+    local model = N.GET_ENTITY_MODEL(ent)
+    local ex, ey, ez = N.GET_ENTITY_COORDS(ent, true)
+    N.SET_STATE_OF_CLOSEST_DOOR_OF_TYPE(model, ex, ey, ez, false, 0.0, false)
+    if not pintuTercatat[model] then
+      pintuTercatat[model] = true
+      log(string.format("[pintu] dibuka otomatis: model=%d (0x%08X) di %.2f %.2f %.2f", model, model & 0xFFFFFFFF, ex, ey, ez))
+    end
+  end)
+  if not ok and not pintuTercatat.galat then pintuTercatat.galat = true; log("[pintu] galat: " .. tostring(err)) end
+end
+
 local function unlockShops()
-  local x, y, z = N.GET_ENTITY_COORDS(N.PLAYER_PED_ID(), true)
+  local ped = N.PLAYER_PED_ID()
+  local x, y, z = N.GET_ENTITY_COORDS(ped, true)
   for _, name in ipairs(PINTU_TOKO) do
     -- membuka kunci pintu jenis ini yang paling dekat dengan pemain
     N.SET_STATE_OF_CLOSEST_DOOR_OF_TYPE(native.joaat(name), x, y, z, false, 0.0, false)
   end
+  for _, m in ipairs(PINTU_KUSTOM) do
+    N.SET_STATE_OF_CLOSEST_DOOR_OF_TYPE(type(m) == "number" and m or native.joaat(m), x, y, z, false, 0.0, false)
+  end
+  bukaPintuDihadap(ped, x, y, z)
 end
 
 -- Trackpad ditahan = push-to-talk (native.ptt, dibaca langsung dari pad oleh mic.c). Selama ditahan dan 0,6 detik
