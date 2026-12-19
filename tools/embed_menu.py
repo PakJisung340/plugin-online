@@ -22,7 +22,7 @@ ALFABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/"
 IKON = ["hp", "inventory", "pakaian", "animation", "document", "billing", "idcard", "mobil",
         "home", "changeseat", "engine", "doors", "trunk", "hood",
         "kembali", "kanan-depan", "kanan-belakang", "kiri-belakang", "kiri-depan",
-        "cktp", "ktp", "csenjata", "senjata", "key", "trunke",
+        "cktp", "ktp", "csim", "sim", "csenjata", "senjata", "key", "trunke",
         "earphone", "helm", "celana", "baju", "kacamata", "sandal", "topeng"]
 
 def angkat_terang(rgb, a):
