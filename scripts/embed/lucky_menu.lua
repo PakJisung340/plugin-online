@@ -406,42 +406,117 @@ end
 
 local kartuAktif = false
 
+-- Gambar latar kartu (ikon_kartu.lua, dari assets/kartu/*.png jsfour-idcard) -> kotak warna. Format: x,y,lebar,tinggi 2 karakter, warna 1 karakter.
+local cacheKartu = {}
+local function muatKartu(nama)
+  local c = cacheKartu[nama]
+  if c ~= nil then return c or nil end
+  local d = IKON_KARTU and IKON_KARTU[nama]
+  if not d then cacheKartu[nama] = false; return nil end
+  local pal = {}
+  for i = 1, #d[3], 6 do
+    pal[#pal + 1] = { tonumber(d[3]:sub(i, i + 1), 16), tonumber(d[3]:sub(i + 2, i + 3), 16), tonumber(d[3]:sub(i + 4, i + 5), 16) }
+  end
+  c = { d[1], d[2] }
+  local s = d[4]
+  local function dua(i) return IDX64[s:sub(i, i)] * 64 + IDX64[s:sub(i + 1, i + 1)] end
+  for i = 1, #s, 9 do
+    local w = pal[IDX64[s:sub(i + 8, i + 8)] + 1]
+    if w then c[#c + 1] = { dua(i), dua(i + 2), dua(i + 4), dua(i + 6), w[1], w[2], w[3] } end
+  end
+  cacheKartu[nama] = c
+  return c
+end
+
+-- Ukuran kartu sama dengan jsfour: 457 x 272 piksel. Semua posisi di bawah dalam piksel kartu asli (CSS style.css jsfour-idcard).
+local KARTU_W = 0.30
+local KARTU_H = KARTU_W * 272 / 457 * ASPECT
+
+local function gambarKartu(nama, kiri, atas)
+  local k = muatKartu(nama)
+  if not k then return end
+  local sx, sy = KARTU_W / k[1], KARTU_H / k[2]
+  for i = 3, #k do
+    local r = k[i]
+    rectC(kiri + (r[1] + r[3] / 2) * sx, atas + (r[2] + r[4] / 2) * sy, r[3] * sx + 0.0004, r[4] * sy + 0.0004, r[5], r[6], r[7], 255)
+  end
+end
+
+-- teks di posisi piksel kartu: px, py = pojok kiri-atas teks (atau titik tengah bila tengah = true), ukuran dalam piksel CSS
+local function teksPx(str, kiri, atas, px, py, ukuran, warna, font, tengah)
+  local tinggi = ukuran * KARTU_H / 272
+  N.SET_TEXT_FONT(font or 4)
+  local skala = tinggi / (font == 1 and 0.060 or 0.0455)
+  N.SET_TEXT_SCALE(skala, skala)
+  N.SET_TEXT_COLOUR(warna[1], warna[2], warna[3], 255)
+  N.SET_TEXT_CENTRE(tengah and true or false)
+  N.BEGIN_TEXT_COMMAND_DISPLAY_TEXT("STRING")
+  N.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(str)
+  N.END_TEXT_COMMAND_DISPLAY_TEXT(kiri + px * KARTU_W / 457, atas + py * KARTU_H / 272 - tinggi * 0.12)
+end
+
 -- jenis: "ktp" | "sim" | "senjata". Tampil sampai O / X ditekan atau 7 detik.
+-- Tata letak mengikuti jsfour-idcard: nama (144,54) 18px; tgl lahir / kelamin / tinggi (144 / 234 / 294, 109); daftar lisensi (374,109);
+-- tanda tangan (152,177) font tulisan tangan. Teks tetap pada gambar asli digambar ulang karena kotak warna tidak cukup tajam untuk huruf kecil.
 local function lihatKartu(jenis)
   if kartuAktif then return end
   kartuAktif = true
-  local nama, id, job = dataSaya()
+  local nama, id = dataSaya()
   local d = identitas(nama, id)
   local mulai = GetGameTimer()
-  local W = 0.34
-  local latar, warnaJudul, judul, baris
-  if jenis == "ktp" then
-    latar, warnaJudul, judul = { 205, 228, 245 }, { 200, 40, 40 }, "KARTU TANDA PENDUDUK"
-    baris = { { "Nama", nama }, { "ID Warga", id }, { "Tgl. lahir", d.lahir }, { "Kelamin", d.kelamin },
-              { "Tinggi", d.tinggi }, { "Pekerjaan", job } }
-  elseif jenis == "sim" then
-    latar, warnaJudul, judul = { 218, 236, 208 }, { 30, 120, 60 }, "SURAT IZIN MENGEMUDI"
-    baris = { { "Nama", nama }, { "ID Warga", id }, { "Tgl. lahir", d.lahir }, { "Kelamin", d.kelamin },
-              { "Tinggi", d.tinggi }, { "Kategori", kategoriSim() } }
-  else
-    latar, warnaJudul, judul = { 224, 205, 188 }, { 200, 40, 40 }, "LISENSI SENJATA API"
-    baris = { { "Nama", nama }, { "ID Warga", id }, { "Tgl. lahir", d.lahir }, { "Status", "Terdaftar" },
-              { "Maks. senjata", tostring((INVENTORY and INVENTORY.maksSenjata and INVENTORY.maksSenjata()) or 3) } }
+  local kiri, atas = 0.5 - KARTU_W / 2, 0.5 - KARTU_H / 2
+  local gambar = jenis == "ktp" and "idcard" or (jenis == "sim" and "license" or "firearm")
+  local NAMA = nama:upper()
+  local HIT, ABU, SAMAR, EMAS, EMASGELAP = { 20, 20, 20 }, { 158, 158, 158 }, { 40, 40, 40 }, { 220, 205, 130 }, { 214, 170, 90 }
+  local PUTIH = { 255, 255, 255 }
+  local lisensi = {}
+  if jenis == "sim" then
+    for k in kategoriSim():gmatch("[^,]+") do lisensi[#lisensi + 1] = (k:gsub("^%s+", "")):upper() end
   end
-  local LANGKAH = 0.055
-  local H = 0.105 + #baris * LANGKAH + 0.01
   while GetGameTimer() - mulai < 7000 and aktif() and not sekarat() do
     N.DISABLE_ALL_CONTROL_ACTIONS(0)
-    rectC(0.5, 0.5, W + 0.006 / ASPECT, H + 0.012, 20, 20, 20, 230)
-    rectC(0.5, 0.5, W, H, latar[1], latar[2], latar[3], 250)
-    rectC(0.5, 0.5 - H / 2 + 0.035, W, 0.07, warnaJudul[1], warnaJudul[2], warnaJudul[3], 255)
-    teksKartu(judul, 0.5, 0.5 - H / 2 + 0.012, 0.42, 255, 255, 255)
-    for i, b in ipairs(baris) do
-      local y = 0.5 - H / 2 + 0.09 + (i - 1) * LANGKAH
-      teksKartu(b[1], 0.5 - W / 2 + 0.014, y, 0.34, 70, 70, 70, true)
-      teksKartu(b[2], 0.5 - W / 2 + 0.115, y, 0.38, 15, 15, 15, true)
+    rectC(0.5, 0.5, KARTU_W + 0.006 / ASPECT, KARTU_H + 0.012, 20, 20, 20, 160)   -- bayangan tipis
+    gambarKartu(gambar, kiri, atas)
+    local function T(str, px, py, uk, w, f, c) teksPx(str, kiri, atas, px, py, uk, w, f, c) end
+    if jenis == "ktp" then
+      T("KARTU TANDA PENDUDUK", 225, 4, 17, HIT, 4, true)
+      T("INDONESIA", 225, 20, 17, HIT, 4, true)
+      T("TANGGAL LAHIR", 144, 97, 10, HIT); T("KELAMIN", 232, 97, 10, HIT); T("TINGGI", 291, 97, 10, HIT)
+      T("TANDA TANGAN", 144, 141, 10, HIT)
+      T("BERLAKU SEUMUR HIDUP", 88, 199, 9, HIT)
+      T("KARTU TANDA PENDUDUK INI RESMI DIKELUARKAN PEMERINTAH", 88, 212, 8.5, HIT)
+      T("MENJADI BUKTI BAHWA YANG BERSANGKUTAN MEMILIKI HAK DAN KEWAJIBAN", 88, 224, 8.5, HIT)
+      T("SEBAGAI WARGA", 88, 236, 8.5, HIT)
+    elseif jenis == "sim" then
+      T("SURAT IZIN MENGEMUDI", 50, 13, 18, PUTIH)
+      T("KEPOLISIAN RIAU", 280, 17, 14, { 255, 215, 0 })
+      T("TANGGAL LAHIR", 144, 97, 10, HIT); T("KELAMIN", 232, 97, 10, HIT); T("TINGGI", 291, 97, 10, HIT); T("LICENSES", 371, 97, 10, HIT)
+      T("TANDA TANGAN", 144, 141, 10, HIT)
+      T("BERLAKU SEUMUR HIDUP", 110, 201, 9, HIT)
+      T("SURAT IZIN MENGEMUDI DITERBITKAN OLEH KEPOLISIAN", 110, 213, 8.5, HIT)
+      T("DAPAT DICABUT APABILA YANG BERSANGKUTAN TIDAK MENAATI LALU LINTAS", 110, 224, 8.5, HIT)
+      T("DI KOTA", 110, 235, 8.5, HIT)
+    else
+      T("GOVERNMENT OF INDONESIA", 17, 11, 8, EMASGELAP)
+      T("INDONESIA", 17, 22, 15, PUTIH)
+      T("FIREARMS LICENSE", 100, 22, 15, EMAS)
+      T("DATE OF BIRTH", 144, 97, 10, PUTIH)
+      T("SIGNATURE", 144, 141, 10, PUTIH)
+      T("EXPIRES FEB 2030", 144, 204, 10, PUTIH)
+      T("THIS IDENTIFICATION CARD HAS BEEN ISSUED BY THE LOS SANTOS GOVERNMENT.", 147, 231, 6, { 150, 140, 130 })
+      T("IF YOU'RE NOT THE OWNER OF THIS CARD PLEASE CUT IT IN HALF OR RETURN IT AT THE", 147, 239, 6, { 150, 140, 130 })
+      T("NEAREST POLICE STATION. THIS IS JUST A RANDOM TEXT THAT NO ONE WILL READ.", 147, 247, 6, { 150, 140, 130 })
     end
-    teks("O: tutup", 0.5, 0.5 + H / 2 + 0.012, 0.30, 255)
+    -- data pemilik (posisi sama dengan jsfour)
+    T(NAMA, 144, 54, 18, jenis == "senjata" and { 217, 217, 217 } or SAMAR)
+    T(d.lahir, 144, 109, 12, jenis == "senjata" and { 217, 217, 217 } or ABU)
+    if jenis ~= "senjata" then
+      T(d.kelamin:upper(), 234, 109, 12, ABU)
+      T(d.tinggi:upper(), 294, 109, 12, ABU)
+      for i, l in ipairs(lisensi) do T(l, 374, 109 + (i - 1) * 18, 12, ABU) end
+    end
+    T(nama, 152, 174, 22, jenis == "senjata" and { 217, 217, 217 } or { 177, 177, 119 }, 1)
+    teks("O: tutup", 0.5, 0.5 + KARTU_H / 2 + 0.012, 0.30, 255)
     Wait(0)
     if GetGameTimer() - mulai > 300 and (tekan(TOMBOL_BATAL) or tekan(TOMBOL_PILIH)) then break end
   end
