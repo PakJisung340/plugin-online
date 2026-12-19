@@ -862,10 +862,8 @@ function menuJobCenter()
       end }
     end
   end
-  -- job whitelist (Polisi, Mechanic, Medis, Taxi, Pedagang) sengaja tidak ditampilkan di Job Center: ditetapkan admin / direkrut anggota
-  if state.job > 0 then item[#item + 1] = { "Berhenti kerja", function() ambilJob(0) end } end
-  if PEKERJAAN and PEKERJAAN.masukGedung then item[#item + 1] = { "Masuk gedung San Andreas Times", function() PEKERJAAN.masukGedung() end } end
-  item[#item + 1] = { "Tutup", function() end }
+  -- Hanya daftar job bebas. Job whitelist (Polisi, Mechanic, Medis, Taxi, Pedagang) sengaja tidak ditampilkan di Job Center: ditetapkan admin / direkrut anggota.
+  -- Tidak ada item "Tutup" / teleport: menu ditutup langsung dengan O (lihat tekan(202) di loop menu).
   bukaMenu("JOB CENTER", item)
 end
 
