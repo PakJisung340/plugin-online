@@ -4,7 +4,7 @@
 -- yang bisa masuk garasi. Mobil lain (mobil job, hasil spawn admin, mobil NPC / curian, dll) ditolak di titik simpan.
 --
 -- Cara pakai (sama seperti aslinya):
---   * Blip garasi (sprite 290) + marker hijau. Berdiri di marker (jalan kaki), tekan D-pad KANAN: daftar kendaraanmu
+--   * Blip garasi (sprite 290, satu per garasi dengan nama sendiri, tampil di peta dari jauh) + marker hijau. Berdiri di marker (jalan kaki), tekan D-pad KANAN: daftar kendaraanmu
 --     yang ada di garasi -> X pilih -> mobil keluar di titik Spawner, kamu langsung duduk di kursi sopir.
 --   * Bawa mobil ke marker merah (Deleter), duduk di kursi sopir, tekan D-pad KANAN: mobil masuk garasi.
 --     Kalau mesin rusak, ada biaya perbaikan (UseDamageMult, sama seperti aslinya) sebelum mobil boleh disimpan.
@@ -30,8 +30,10 @@ C.DrawDistance   = 15.0
 C.PointMarker    = { Type = 2, r = 0,   g = 255, b = 0,   x = 0.7, y = 0.7, z = 0.7 }   -- ambil kendaraan
 C.DeleteMarker   = { Type = 1, r = 255, g = 0,   b = 0,   x = 3.0, y = 3.0, z = 0.7 }   -- simpan kendaraan
 C.PoundMarker    = { Type = 1, r = 0,   g = 0,   b = 100, x = 1.5, y = 1.5, z = 1.0 }   -- asuransi
-C.GarageBlip     = { Sprite = 290, Color = 38, Scale = 1.0 }
-C.PoundBlip      = { Sprite = 67,  Color = 64, Scale = 1.0 }
+-- Display 2 = peta utama + minimap (nilai yang sama dengan blip bank / job yang terbukti tampil; Display 4 tidak muncul di PS4).
+-- ShortRange false = tampil dari jauh.
+C.GarageBlip     = { Sprite = 290, Color = 38, Scale = 1.0, Display = 2, ShortRange = false }
+C.PoundBlip      = { Sprite = 67,  Color = 64, Scale = 1.0, Display = 2, ShortRange = false }
 C.UseDamageMult  = true      -- true = biaya simpan mobil rusak lebih mahal
 C.DamageMult     = 5         -- makin besar makin mahal
 C.CarPoundPrice  = 30000     -- biaya ambil mobil di asuransi (juga dasar hitung biaya perbaikan)
@@ -355,12 +357,12 @@ end
 ---------------------------------------------------------------- blip
 local blips = {}
 local function pasangBlip(pos, info, nama)
-  local b = N.ADD_BLIP_FOR_COORD(pos[1], pos[2], pos[3])
+  local b = N.ADD_BLIP_FOR_COORD(pos[1] + 0.0, pos[2] + 0.0, pos[3] + 0.0)
   N.SET_BLIP_SPRITE(b, info.Sprite)
   N.SET_BLIP_COLOUR(b, info.Color)
-  N.SET_BLIP_DISPLAY(b, 4)
+  N.SET_BLIP_DISPLAY(b, info.Display or 2)
   N.SET_BLIP_SCALE(b, info.Scale)
-  N.SET_BLIP_AS_SHORT_RANGE(b, true)
+  N.SET_BLIP_AS_SHORT_RANGE(b, info.ShortRange == true)
   N.BEGIN_TEXT_COMMAND_SET_BLIP_NAME("STRING")
   N.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME(nama)
   N.END_TEXT_COMMAND_SET_BLIP_NAME(b)
@@ -368,10 +370,29 @@ local function pasangBlip(pos, info, nama)
   blips[#blips + 1] = b
 end
 
+-- nama blip per lokasi: "Garasi_Polisi" -> "Garasi Polisi", "Sandy_Shores" -> "Garasi Sandy Shores", "Los_Santos" -> "Asuransi Los Santos"
+local function namaBlip(awalan, g)
+  local n = (tostring(g.nama or ""):gsub("_", " "))
+  if n == "" then return awalan end
+  if n:lower():sub(1, #awalan) == awalan:lower() then return n end
+  return awalan .. " " .. n
+end
+
 local function pasangSemuaBlip()
   if #blips > 0 or not C.UseCarBlips then return end
-  for _, g in ipairs(GARASI_LIST) do pasangBlip(g.Marker, C.GarageBlip, L.blip_garage) end
-  for _, g in ipairs(ASURANSI_LIST) do pasangBlip(g.Marker, C.PoundBlip, L.blip_pound) end
+  for _, g in ipairs(GARASI_LIST) do pasangBlip(g.Marker, C.GarageBlip, namaBlip("Garasi", g)) end
+  for _, g in ipairs(ASURANSI_LIST) do pasangBlip(g.Marker, C.PoundBlip, namaBlip("Asuransi", g)) end
+  local hidup = 0
+  for _, b in ipairs(blips) do if ya(N.DOES_BLIP_EXIST(b)) then hidup = hidup + 1 end end
+  log("garasi: blip dipasang " .. hidup .. "/" .. #blips)
+end
+
+-- ada blip yang hilang (dihapus game / script lain)? -> semuanya dipasang ulang
+local function blipLengkap()
+  for _, b in ipairs(blips) do
+    if not ya(N.DOES_BLIP_EXIST(b)) then return false end
+  end
+  return true
 end
 
 local function hapusSemuaBlip()
@@ -393,7 +414,7 @@ end
 
 ---------------------------------------------------------------- loop utama (marker, pesan, tombol)
 CreateThread(function()
-  local dulu = false
+  local dulu, blipCek = false, 0
   while true do
     if aktif() then
       if not dulu then
@@ -402,6 +423,10 @@ CreateThread(function()
         log("garasi: siap, " .. #daftarMilik() .. " kendaraan milik")
       end
       pasangSemuaBlip()
+      if GetGameTimer() >= blipCek then
+        blipCek = GetGameTimer() + 5000
+        if not blipLengkap() then hapusSemuaBlip(); pasangSemuaBlip() end
+      end
 
       if sekarat() then
         menu = nil
