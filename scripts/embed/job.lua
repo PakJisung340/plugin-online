@@ -440,6 +440,10 @@ function JOB.setJob(id, dariAdmin)
 end
 
 local function beriSenjata(kode, peluru, pesan)
+  if INVENTORY and INVENTORY.bisaBawaSenjata and not INVENTORY.bisaBawaSenjata(kode) then
+    lapor("tidak bisa bawa lebih dari " .. INVENTORY.maksSenjata() .. " senjata\ninventory senjata penuh")
+    return
+  end
   N.GIVE_WEAPON_TO_PED(me(), native.joaat(kode), peluru, false, false)
   if pesan then lapor(pesan) end
 end
