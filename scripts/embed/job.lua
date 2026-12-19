@@ -617,6 +617,8 @@ function JOB.pesan(isi, dari)
     if INVENTORY then INVENTORY.terima(t[2], t[3]) end
   elseif cmd == "bank_tf" then                          -- teman mentransfer uang bank (bank.lua)
     if BANK then BANK.terima(t[2]) end
+  elseif cmd == "kartu" then                            -- teman menunjukkan KTP / SIM / lisensi senjata (lucky_menu.lua)
+    if LUCKY_MENU and LUCKY_MENU.terimaKartu then LUCKY_MENU.terimaKartu(isi:sub(7)) end
   elseif cmd == "bank_ok" then
     if BANK then BANK.balasan(t[2]) end
   elseif cmd == "inv_ok" or cmd == "inv_penuh" then
