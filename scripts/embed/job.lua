@@ -1,10 +1,14 @@
--- job.lua: sistem job untuk mode Roleplay. Jadwal, uang, dan lima job:
---   1 Polisi   2 Mechanic   3 Medis   4 Taxi   5 Pedagang
+-- job.lua: sistem job untuk mode Roleplay. Jadwal, uang, dan dua belas job:
+--   1 Polisi   2 Mechanic   3 Medis   4 Taxi   5 Pedagang                      (whitelist)
+--   6 Penebang Kayu  7 Nelayan  8 Penambang  9 Pengolah Minyak  10 Reporter  11 Tukang Jagal  12 Penjahit
+--                                                                           (bebas, port esx_joblisting + esx_jobs)
 -- Fitur diadaptasi dari esx_policejob (lucky_polisi), esx_ambulancejob, esx_mechanicjob, esx_taxijob, lucky_pedagang.
 --
 -- Cara pakai di game (tombol PS4):
---   * Semua job WHITELIST: didapat dari admin (menu jisung_admin > Player List > Atur job) atau direkrut oleh
---     pemain yang sudah ada di job itu (L1 + SEGITIGA dekat teman > "Rekrut teman"). Job Center hanya untuk berhenti kerja.
+--   * Job 1-5 WHITELIST: didapat dari admin (menu jisung_admin > Player List > Atur job) atau direkrut oleh
+--     pemain yang sudah ada di job itu (L1 + SEGITIGA dekat teman > "Rekrut teman").
+--   * Job 6-12 BEBAS (esx_joblisting): pilih sendiri di Job Center (D-pad KANAN di lingkaran Job Center, atau di
+--     kantor Arcadius lewat pekerjaan.lua). Isi kerjanya (zona, kendaraan, item) ada di pekerjaan.lua.
 --   * Markas job (ikon di peta): berdiri di lingkaran, tekan D-pad KANAN: duty ON/OFF, pilih kendaraan, simpan kendaraan, armory.
 --   * Helipad polisi (lingkaran kedua di markas polisi): ambil helikopter saat duty.
 --   * L1 + SEGITIGA di mana saja: menu job (info, rekrut, tagihan, menu khusus job, berhenti kerja).
@@ -64,6 +68,22 @@ local JOBS = {
     armada = { { "taxi", "Taxi" } } },
   { id = 5, nama = "Pedagang", blip = "Warung Pedagang (khusus duty)", gaji = 150, sprite = 52,  warna = 5,  base = { x = 195.2,  y = -934.0,  z = 30.7 },
     armada = { { "bodhi2", "Tahu bulat" }, { "cruiser", "Sepeda cilok" } } },
+  -- Job bebas (esx_jobs): bebas = true -> boleh dipilih sendiri di Job Center, tanpa gaji tetap (penghasilan dari mengantar barang),
+  -- base = ruang ganti (duty ON/OFF di markas). Zona kerja, kendaraan, dan item ada di pekerjaan.lua. blip markas dipasang pekerjaan.lua.
+  { id = 6,  nama = "Penebang Kayu",   bebas = true, gaji = 0, sprite = 237, warna = 4, blip = "Ruang Ganti Penebang",
+    base = { x = 1200.63, y = -1276.87, z = 34.38 } },
+  { id = 7,  nama = "Nelayan",         bebas = true, gaji = 0, sprite = 68,  warna = 38, blip = "Ruang Ganti Nelayan",
+    base = { x = 868.39, y = -1639.75, z = 29.33 } },
+  { id = 8,  nama = "Penambang",       bebas = true, gaji = 0, sprite = 318, warna = 5, blip = "Ruang Ganti Penambang",
+    base = { x = 892.35, y = -2172.77, z = 31.28 } },
+  { id = 9,  nama = "Pengolah Minyak", bebas = true, gaji = 0, sprite = 436, warna = 5, blip = "Ruang Ganti Pengolah Minyak",
+    base = { x = 557.93, y = -2327.9, z = 4.82 } },
+  { id = 10, nama = "Reporter",        bebas = true, gaji = 0, sprite = 184, warna = 1, blip = "San Andreas Times", tanpaDuty = true,
+    base = { x = -583.8, y = -933.94, z = 23.88 } },
+  { id = 11, nama = "Tukang Jagal",    bebas = true, gaji = 0, sprite = 256, warna = 5, blip = "Ruang Ganti Tukang Jagal",
+    base = { x = -1071.13, y = -2003.78, z = 14.78 } },
+  { id = 12, nama = "Penjahit",        bebas = true, gaji = 0, sprite = 366, warna = 4, blip = "Ruang Ganti Penjahit",
+    base = { x = 706.73, y = -960.9, z = 29.39 } },
 }
 
 -- armory polisi (seperti Config.AuthorizedWeapons di lucky_polisi): { kode, nama, peluru }
@@ -256,7 +276,7 @@ local function pasangBlip()
   blips[1] = buatBlip(JOBCENTER.x, JOBCENTER.y, JOBCENTER.z, JOBCENTER.sprite, 0, "Job Center")
   -- kantor polisi, rumah sakit (Pillbox), warung pedagang, mechanic, dan taxi: tampil di peta SEMUA warga, apa pun jobnya
   for _, j in ipairs(JOBS) do
-    if j.id ~= 5 then   -- Warung Pedagang: blip dipasang terpisah, hanya saat Pedagang duty
+    if j.id ~= 5 and not j.bebas then   -- Warung Pedagang: blip dipasang terpisah, hanya saat Pedagang duty; job bebas: blip dipasang pekerjaan.lua
       blips[#blips + 1] = buatBlip(j.base.x, j.base.y, j.base.z, j.sprite, j.warna, j.blip or ("Markas " .. j.nama))
     end
   end
@@ -427,6 +447,7 @@ end
 
 function JOB.diborgol() return borgol end              -- dipakai carry.lua: yang diborgol tidak boleh menggendong / digendong
 function JOB.menuTerbuka() return menu ~= nil end   -- dipakai inventory.lua supaya tidak membuka di atas menu job
+function JOB.bebas(id) return JOBS[id] ~= nil and JOBS[id].bebas == true end     -- job bebas (6-12): dipakai pekerjaan.lua
 function JOB.jumlah() return #JOBS end
 function JOB.namaJob(id) return JOBS[id] and JOBS[id].nama or "?" end
 
@@ -794,18 +815,31 @@ end
 ---------------------------------------------------------------- menu job
 local menuJobCenter, menuMarkas, menuUmum, menuPolisi, menuWarga, menuKendaraanPolisi, menuObjek
 local menuMedis, menuMekanik, menuTagih, menuJual, menuArmada, menuArsenal
+function JOB.bukaJobCenter() if not menu then menuJobCenter() end end      -- dipakai pekerjaan.lua (loket Job Center kedua)
 
 function menuJobCenter()
   local item = {}
+  for _, j in ipairs(JOBS) do                       -- job bebas dulu (esx_joblisting), whitelist di bawahnya
+    if j.bebas then
+      local tanda = state.job == j.id and "  (job-mu)" or ""
+      item[#item + 1] = { j.nama .. tanda, function()
+        if state.job == j.id then lapor("kamu sudah jadi " .. j.nama); return end
+        ambilJob(j.id)
+        lapor("nyalakan duty di ruang ganti\n(lihat ikon di peta)")
+      end }
+    end
+  end
   for _, j in ipairs(JOBS) do
-    local tanda = state.job == j.id and "  (job-mu)" or ""
-    item[#item + 1] = { j.nama .. "  gaji " .. rupiah(j.gaji) .. tanda, function()
-      lapor(j.nama .. " itu whitelist.\nminta admin menetapkannya,\natau direkrut anggota " .. j.nama)
-    end }
+    if not j.bebas then
+      local tanda = state.job == j.id and "  (job-mu)" or ""
+      item[#item + 1] = { j.nama .. " (whitelist)  gaji " .. rupiah(j.gaji) .. tanda, function()
+        lapor(j.nama .. " itu whitelist.\nminta admin menetapkannya,\natau direkrut anggota " .. j.nama)
+      end }
+    end
   end
   if state.job > 0 then item[#item + 1] = { "Berhenti kerja", function() ambilJob(0) end } end
   item[#item + 1] = { "Tutup", function() end }
-  bukaMenu("JOB CENTER (WHITELIST)", item)
+  bukaMenu("JOB CENTER", item)
 end
 
 function menuArmada(j)
@@ -849,7 +883,7 @@ function menuMarkas()
   local item = {}
   item[#item + 1] = { state.duty and "Duty: ON  (matikan)" or "Duty: OFF  (nyalakan)", function()
     if state.duty then dutyOff(); lapor("duty selesai")
-    else state.duty = true; lapor("duty mulai\ngaji tiap 10 menit") end
+    else state.duty = true; lapor(j.gaji > 0 and "duty mulai\ngaji tiap 10 menit" or "duty mulai") end
   end }
   if j.armada then
     item[#item + 1] = { "Ambil kendaraan", function()
@@ -1003,6 +1037,7 @@ function menuUmum()
     if bekerja(1) then item[#item + 1] = { "Menu polisi", function() menuPolisi() end } end
     if bekerja(2) then item[#item + 1] = { "Menu mekanik", function() menuMekanik(kendaraanTerdekat()) end } end
     if bekerja(3) then item[#item + 1] = { "Menu medis", function() menuMedis() end } end
+    if not j.bebas then      -- job bebas dipilih sendiri di Job Center, tidak perlu rekrut
     item[#item + 1] = { "Rekrut teman jadi " .. j.nama, function()
       local r = ROLEPLAY.teman()
       if not r then lapor("teman belum ada"); return end
@@ -1011,6 +1046,7 @@ function menuUmum()
       ROLEPLAY.kirimJob("rekrut " .. j.id)
       lapor("tawaran rekrut dikirim")
     end }
+    end
     item[#item + 1] = { "Kirim tagihan ke teman", function() menuTagih() end }
     item[#item + 1] = { "Berhenti kerja", function() ambilJob(0) end }
   end
@@ -1303,8 +1339,10 @@ CreateThread(function()
         if now - gajiTerakhir >= GAJI_MS then
           gajiTerakhir = now
           local j = jobAktif()
-          JOB.tambahUang(j.gaji)
-          lapor("gaji " .. j.nama .. "\n+" .. rupiah(j.gaji))
+          if j and j.gaji > 0 then               -- job bebas (gaji 0): penghasilan dari mengantar barang
+            JOB.tambahUang(j.gaji)
+            lapor("gaji " .. j.nama .. "\n+" .. rupiah(j.gaji))
+          end
         end
       else
         gajiTerakhir = now
