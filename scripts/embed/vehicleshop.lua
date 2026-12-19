@@ -237,6 +237,7 @@ end
 
 local function hapusKendaraan(v)
   if ada(v) then
+    if DUNIA and DUNIA.lepasEntitas then DUNIA.lepasEntitas(v) end   -- sengaja dihapus: keluarkan dari catatan dunia
     N.SET_ENTITY_AS_MISSION_ENTITY(v, true, true)
     native.poke(buf, "i32", v)
     N.DELETE_VEHICLE(buf)
@@ -453,8 +454,9 @@ local function keluarkanMobil(data)
   platSesi[v] = plat
   diLuar[angka] = v
   if C.EnableOwnedVehicles then
-    milik[#milik + 1] = { model = hash(data.model), plat = angka, warna = 0 }
+    milik[#milik + 1] = { model = hash(data.model), plat = angka, warna = 0, luar = 1 }   -- luar = di luar garasi
     simpanMilik()
+    if DUNIA and DUNIA.daftar then DUNIA.daftar(v, angka) end                           -- tercatat di dunia: tidak boleh hilang
   end
   lapor(L.vehicle_purchased)
   return true
@@ -657,7 +659,12 @@ CreateThread(function()
         local awal = ROLEPLAY.kendAwal and ROLEPLAY.kendAwal()
         milik = {}
         diLuar = {}
-        for _, k in ipairs(awal or {}) do milik[#milik + 1] = k end
+        for _, k in ipairs(awal or {}) do
+          milik[#milik + 1] = k
+          -- terakhir kali masih di luar garasi (server mati / keluar tanpa menyimpan): dianggap hilang -> Asuransi.
+          -- 0 = penanda "keluar tapi entitasnya tidak ada"; garasi.lua membaca ini sebagai status "hilang".
+          if (k.luar or 0) == 1 then diLuar[k.plat] = 0 end
+        end
         termuat = true
         pasangBlip()
         siapkanInterior()
