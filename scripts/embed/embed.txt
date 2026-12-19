@@ -15,8 +15,11 @@ job.lua
 pekerjaan.lua
 bank.lua
 vehicleshop.lua
+garasi.lua
 resource.lua
 jisung_admin.lua
 carry.lua
 senjata.lua
 taser.lua
+ikon_menu.lua
+lucky_menu.lua
