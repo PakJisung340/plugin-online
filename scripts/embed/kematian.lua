@@ -5,7 +5,7 @@
 --   2. Hitungan habis: koma. Layar menghitam, pemain dipindah ke rumah sakit terdekat dengan HP penuh
 --      (lapar dan haus juga diisi penuh), lalu layar terbuka dalam keadaan agak gelap dan perlahan terang.
 --   3. Kalau TIDAK ADA medis on duty di server: dokter NPC lokal (hanya terlihat di PS4 pemain yang sekarat)
---      muncul, berjalan ke pemain, merawat dengan progress bar, lalu pemain bangun (setengah darah) dan
+--      langsung muncul di samping pemain, merawat dengan progress bar, lalu pemain bangun (setengah darah) dan
 --      dokternya hilang. Kalau ada medis on duty, dokter NPC tidak muncul.
 -- Aktif hanya selama Roleplay. Server mati / di-kick: semua dibersihkan dan tidak ada yang tersisa.
 
@@ -23,8 +23,8 @@ local DICT, ANIM    = "dead", "dead_a"
 -- Dokter NPC lokal (hanya muncul kalau tidak ada medis on duty)
 local DOKTER_MODEL     = "s_m_m_doctor_01"
 local DOKTER_CADANGAN  = "s_m_m_paramedic_01"   -- dipakai kalau model di atas tidak ada
-local DOKTER_TUNGGU_MS = 6000     -- sekarat sekian ms dulu baru dokter muncul (beri waktu medis asli menanggapi)
-local DOKTER_JARAK     = 22.0     -- muncul sejauh ini dari pemain (di dalam interior: 3 m)
+local DOKTER_TUNGGU_MS = 1500     -- paling lama menunggu data daftar medis dari server sebelum dokter muncul (biasanya < 0,3 dtk)
+local DOKTER_JARAK     = 1.2      -- dokter langsung muncul sedekat ini dari pemain
 local DOKTER_RAWAT_MS  = 8000     -- lama progress bar merawat
 local DOKTER_HILANG_MS = 1500     -- dokter menghilang sekian ms setelah pemain bangun
 local DOKTER_MACET_MS  = 25000    -- kalau dokter belum sampai setelah ini, dipindah ke dekat pemain
@@ -179,16 +179,8 @@ local function munculkanDokter(pasien)
   local model = minta_model_dokter()
   if not ya(N.HAS_MODEL_LOADED(model)) then return false end
   local px, py, pz = N.GET_ENTITY_COORDS(pasien, true)
-  local dalam = (N.GET_INTERIOR_FROM_ENTITY(pasien) or 0) ~= 0
-  local jarak = dalam and 3.0 or DOKTER_JARAK
-  local x, y, z = N.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(pasien, 0.0, jarak, 0.0)
-  if not dalam then                                            -- cari permukaan tanah di titik itu
-    local out = native.alloc(4)
-    if N.GET_GROUND_Z_FOR_3D_COORD(x, y, pz + 3.0, out, false) then z = native.peek(out, "f32") else z = pz end
-    native.free(out)
-  else
-    z = pz
-  end
+  local x, y = N.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(pasien, DOKTER_JARAK, 0.4, 0.0)   -- di samping pemain
+  local z = pz - 0.95                                                                       -- titik kaki
   local h = N.GET_HEADING_FROM_VECTOR_2D(px - x, py - y)
   local d = N.CREATE_PED(26, model, x, y, z, h, false, false)  -- false = hanya ada di PS4 ini (lokal)
   N.SET_MODEL_AS_NO_LONGER_NEEDED(model)
@@ -228,8 +220,22 @@ local function gambarProgres(f)
   end
 end
 
+-- Suara mati bawaan GTA V (teriak/erangan kesakitan, suara bicara ped, scene audio kematian) dimatikan selama sekarat.
+-- Kalau di game masih ada suara mati yang terdengar, tambahkan nama scene audionya di SCENE_MATI.
+local SCENE_MATI = { "DEATH_SCENE" }
+local function matikanSuaraMati(ped)
+  N.DISABLE_PED_PAIN_AUDIO(ped, true)
+  N.STOP_PED_SPEAKING(ped, true)
+  N.STOP_CURRENT_PLAYING_AMBIENT_SPEECH(ped)
+  for _, nm in ipairs(SCENE_MATI) do
+    if ya(N.IS_AUDIO_SCENE_ACTIVE(nm)) then N.STOP_AUDIO_SCENE(nm) end
+  end
+end
+
 local function bersihkan(ped)
   hapusDokter(0)
+  N.DISABLE_PED_PAIN_AUDIO(ped, false)                   -- suara kesakitan normal lagi setelah pulih
+  N.STOP_PED_SPEAKING(ped, false)
   if KEMATIAN.sekarat and JOB and JOB.kabar then JOB.kabar("pulih") end   -- medis tahu pasien sudah tidak sekarat
   N.TRIGGER_SCREENBLUR_FADE_OUT(500)
   N.SET_PLAYER_HEALTH_RECHARGE_MULTIPLIER(N.PLAYER_ID(), 1.0)
@@ -302,14 +308,19 @@ local function sekarat()
   N.SET_PED_TO_RAGDOLL(ped, RAGDOLL_MS, RAGDOLL_MS, 0, false, false, false)
   local cekAnim = 0
   local sinyalAt = -JEDA_SINYAL_MS
-  local dokterBatal, dokterMinta = false, false     -- batal = ada medis asli, dokter NPC tidak dipakai
-  local periksaAt, lastTick = 0, mulai
+  local dokterBatal = false     -- batal = ada medis asli, dokter NPC tidak dipakai
+  local periksaAt, lastTick, audioAt, awal = 0, mulai, 0, mulai
   hapusDokter(0)
+  local versiAwal = ROLEPLAY.versiPapan and ROLEPLAY.versiPapan() or 0
   if ROLEPLAY.mintaPapan then ROLEPLAY.mintaPapan() end
+  minta_model_dokter()                                   -- model dokter dimuat lebih dulu supaya bisa langsung muncul
   while aktif() do
     local now = GetGameTimer()
     if dokter and dokter.fase == "rawat" then mulai = mulai + (now - lastTick) end   -- hitung mundur koma berhenti saat dirawat
     lastTick = now
+    if now - audioAt > 100 then audioAt = now; matikanSuaraMati(me()) end
+    -- daftar medis sudah dijawab server (atau sudah lewat batas tunggu): baru boleh memutuskan dokter NPC perlu atau tidak
+    local papanSiap = (ROLEPLAY.versiPapan and ROLEPLAY.versiPapan() ~= versiAwal) or now - awal > DOKTER_TUNGGU_MS
     sisaDetik = SEKARAT_DETIK - (now - mulai) / 1000.0
     if sisaDetik <= 0 or ditolong then break end
     ped = me()
@@ -332,7 +343,7 @@ local function sekarat()
       if type(hp) == "number" and hp ~= HP_SEKARAT then N.SET_ENTITY_HEALTH(ped, HP_SEKARAT) end   -- bar tetap kosong
     end
     ---- dokter NPC lokal: hanya kalau tidak ada medis on duty
-    if not dokterBatal and not (dokter and dokter.fase == "rawat") then
+    if papanSiap and not dokterBatal and not (dokter and dokter.fase == "rawat") then
       if now - periksaAt > DOKTER_PERIKSA_MS then
         periksaAt = now
         if ROLEPLAY.mintaPapan then ROLEPLAY.mintaPapan() end
@@ -342,10 +353,9 @@ local function sekarat()
         end
       end
     end
-    if not dokterBatal then
+    if papanSiap and not dokterBatal then
       if not dokter then
-        if now - mulai > DOKTER_TUNGGU_MS - 3000 and not dokterMinta then dokterMinta = true; minta_model_dokter() end
-        if now - mulai > DOKTER_TUNGGU_MS and ragdollSampai < now then munculkanDokter(ped) end
+        munculkanDokter(ped)                               -- langsung muncul di samping pemain
       elseif not adaPed(dokter.ped) then
         dokter = nil; KEMATIAN.dokter = nil                -- dokter hilang (dihapus game): buat lagi
       elseif dokter.fase == "datang" then
