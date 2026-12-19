@@ -288,6 +288,7 @@ local function buatPlat()
 end
 
 local platSesi = {}                   -- entitas kendaraan -> plat, dicatat saat beli (cadangan: baca langsung dari game)
+local diLuar = {}                     -- angka plat -> entitas kendaraan yang sedang keluar (dibeli di sini / dikeluarkan garasi.lua)
 
 local function platKendaraan(v)          -- ESX.Math.Trim(GetVehicleNumberPlateText(v))
   local t = platSesi[v]
@@ -450,6 +451,7 @@ local function keluarkanMobil(data)
   local plat, angka = buatPlat()
   N.SET_VEHICLE_NUMBER_PLATE_TEXT(v, plat)
   platSesi[v] = plat
+  diLuar[angka] = v
   if C.EnableOwnedVehicles then
     milik[#milik + 1] = { model = hash(data.model), plat = angka, warna = 0 }
     simpanMilik()
@@ -553,6 +555,7 @@ local function jualKembali(d)
   local angka = platKeAngka(d.plat)
   local idx = angka and cariMilik(angka, d.model)
   if not idx then lapor(L.not_yours) return end
+  diLuar[angka] = nil
   table.remove(milik, idx)
   simpanMilik()
   JOB.tambahUang(d.harga)
@@ -628,6 +631,20 @@ end
 VEHICLESHOP = {}
 function VEHICLESHOP.terbuka() return menu ~= nil or sedangBelanja end
 function VEHICLESHOP.milik() return milik end
+-- dipakai garasi.lua (garasi hanya menerima kendaraan yang tercatat di daftar milik ini)
+function VEHICLESHOP.simpan() simpanMilik() end
+function VEHICLESHOP.diLuar() return diLuar end
+function VEHICLESHOP.platKeAngka(plat) return platKeAngka(plat) end
+function VEHICLESHOP.platKendaraan(v) return platKendaraan(v) end
+function VEHICLESHOP.catatPlat(v, plat) platSesi[v] = plat end
+function VEHICLESHOP.dataModel(model) return OLEH[(math.tointeger(model) or 0) & 0xFFFFFFFF] end
+function VEHICLESHOP.angkaKePlat(n)       -- kebalikan platKeAngka: angka -> "ABC 123"
+  local d = n % PEMBAGI
+  local h = (n - d) // PEMBAGI
+  local t = ""
+  for _ = 1, C.PlateLetters do t = string.char(65 + h % 26) .. t; h = h // 26 end
+  return t .. (C.PlateUseSpace and " " or "") .. string.format("%0" .. C.PlateNumbers .. "d", d)
+end
 
 ---------------------------------------------------------------- loop utama
 CreateThread(function()
@@ -639,6 +656,7 @@ CreateThread(function()
         dulu = true
         local awal = ROLEPLAY.kendAwal and ROLEPLAY.kendAwal()
         milik = {}
+        diLuar = {}
         for _, k in ipairs(awal or {}) do milik[#milik + 1] = k end
         termuat = true
         pasangBlip()
@@ -695,6 +713,7 @@ CreateThread(function()
       tindakan, didalamZona, zonaTerakhir = nil, false, nil
       hapusBlip()
       milik = {}
+      diLuar = {}
     end
     Wait(0)
   end
