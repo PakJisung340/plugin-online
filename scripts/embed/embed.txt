@@ -11,6 +11,7 @@ gerak.lua
 kematian.lua
 job.lua
 bank.lua
+vehicleshop.lua
 resource.lua
 jisung_admin.lua
 carry.lua
