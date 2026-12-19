@@ -282,7 +282,7 @@ end
 local function menuDaftar()
   local m = {}
   for _, p in ipairs(ROLEPLAY.daftar()) do
-    m[#m + 1] = { p.nama .. "  #" .. p.id:sub(-4), menuPemain(p.id) }
+    m[#m + 1] = { p.nama .. "  #" .. (p.no and tostring(p.no) or p.id:sub(-4)), menuPemain(p.id) }
   end
   if #m == 0 then m[1] = aksi("(belum ada pemain lain)", function() pesan = "Server hanya berisi kamu" end) end
   return m
