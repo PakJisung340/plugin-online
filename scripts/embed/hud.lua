@@ -221,6 +221,7 @@ end
 
 local function notify(msg)
     msg = tostring(msg):sub(1, 90)
+    if NOTIF and NOTIF.kirim then NOTIF.kirim(msg); return end
     if Velora and Velora.Print then
         Velora.Print(msg)
         return
