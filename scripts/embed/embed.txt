@@ -12,6 +12,7 @@ tenang.lua
 gerak.lua
 kematian.lua
 job.lua
+pekerjaan.lua
 bank.lua
 vehicleshop.lua
 resource.lua
