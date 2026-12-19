@@ -4,6 +4,10 @@
 -- jadi otomatis ikut job.lua / inventory.lua / admin yang memberi atau mengambil senjata.
 -- Tidak ada tombol.
 --
+-- Holster (port esx_holsterweapon by Guy293, tweak Campinchris & Jougito): saat mengeluarkan / menyarungkan senjata di daftar
+-- HOLSTER_SENJATA diputar animasi tarik / simpan. Polisi (job.lua, job id 1) pakai animasi polisi yang lebih cepat,
+-- warga biasa pakai animasi umum. Selama animasi tarik, menembak / membidik / memukul dinonaktifkan sebentar.
+--
 -- Sinkron: daftar senjata yang tampil di badanmu dikirim ke teman lewat paket "J" ("senjata <bitmask hex>") dan ditempel
 -- di ped teman di layarmu, sama seperti versi FiveM di mana prop-nya terlihat pemain lain.
 
@@ -200,5 +204,128 @@ CreateThread(function()
       if not (semua and semua[id]) then bersihkan(set); sets[id] = nil; maskTeman[id] = nil end
     end
     Wait(SIKLUS_MS)
+  end
+end)
+
+---------------------------------------------------------------- holster (port esx_holsterweapon)
+local JOB_POLISI = 1                    -- id job polisi di job.lua
+local JEDA_POLISI_MS = 700              -- Config.CooldownPolice
+local JEDA_UMUM_MS = 1700               -- Config.cooldown
+
+-- daftar senjata yang memakai animasi holster (Config.Weapons)
+local HOLSTER_SENJATA = {
+  "WEAPON_PISTOL", "WEAPON_COMBATPISTOL", "WEAPON_APPISTOL", "WEAPON_PISTOL50", "WEAPON_SNSPISTOL",
+  "WEAPON_SPECIALCARBINE", "WEAPON_HEAVYPISTOL", "WEAPON_VINTAGEPISTOL", "WEAPON_MARKSMANPISTOL",
+  "WEAPON_MACHINEPISTOL", "WEAPON_PISTOL_MK2", "WEAPON_SNSPISTOL_MK2", "WEAPON_WRENCH", "WEAPON_FLAREGUN",
+  "WEAPON_STUNGUN", "WEAPON_BATTLEAXE", "WEAPON_REVOLVER",
+}
+local holsterHash = {}
+for _, n in ipairs(HOLSTER_SENJATA) do holsterHash[native.joaat(n) & 0xFFFFFFFF] = true end
+local HASH_TANPA_SENJATA = native.joaat("WEAPON_UNARMED")
+
+local DICT_POLISI = "reaction@intimidation@cop@unarmed"
+local DICT_POLISI2 = "rcmjosh4"
+local DICT_UMUM = "reaction@intimidation@1h"
+
+local holsterBlokir = false
+
+local function sekarat() return KEMATIAN ~= nil and KEMATIAN.sekarat end
+
+local function muatAnim(dict)
+  if ya(N.HAS_ANIM_DICT_LOADED(dict)) then return true end
+  N.REQUEST_ANIM_DICT(dict)
+  local t = GetGameTimer()
+  while not ya(N.HAS_ANIM_DICT_LOADED(dict)) and GetGameTimer() - t < 2000 do Wait(0) end
+  return ya(N.HAS_ANIM_DICT_LOADED(dict))
+end
+
+local function main(ped, dict, anim, blend, flag)
+  if muatAnim(dict) then
+    N.TASK_PLAY_ANIM(ped, dict, anim, blend, 2.0, -1, flag, 0.0, false, false, false)
+  end
+end
+
+local function senjataHolster(ped)
+  local h = math.tointeger(N.GET_SELECTED_PED_WEAPON(ped))
+  return h ~= nil and holsterHash[h & 0xFFFFFFFF] == true
+end
+
+local function polisi() return JOB ~= nil and JOB.job ~= nil and JOB.job() == JOB_POLISI end
+
+-- animasi tarik senjata
+local function tarik(ped, pol)
+  holsterBlokir = true
+  N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, false, true, true, true)
+  if pol then
+    main(ped, DICT_POLISI, "intro", 8.0, 50)
+    Wait(JEDA_POLISI_MS)
+    N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, true, true, true, true)
+    main(ped, DICT_POLISI2, "josh_leadout_cop2", 8.0, 48)
+    Wait(400)
+  else
+    main(ped, DICT_UMUM, "intro", 5.0, 50)
+    Wait(1250)
+    N.SET_PED_CURRENT_WEAPON_VISIBLE(ped, true, true, true, true)
+    Wait(JEDA_UMUM_MS)
+  end
+  N.CLEAR_PED_TASKS(ped)
+  holsterBlokir = false
+end
+
+-- animasi simpan senjata
+local function simpan(ped, pol)
+  if pol then
+    main(ped, DICT_POLISI2, "josh_leadout_cop2", 8.0, 48)
+    Wait(500)
+    main(ped, DICT_POLISI, "outro", 8.0, 50)
+    Wait(60)
+  else
+    main(ped, DICT_UMUM, "outro", 8.0, 50)
+    Wait(JEDA_UMUM_MS)
+  end
+  N.CLEAR_PED_TASKS(ped)
+end
+
+CreateThread(function()
+  local disarung = true                 -- true = senjata sedang disarungkan
+  while true do
+    Wait(0)
+    if not aktif() or sekarat() then
+      disarung, holsterBlokir = true, false
+      Wait(250)
+    else
+      local ped = N.PLAYER_PED_ID()
+      if ya(N.IS_PED_IN_ANY_VEHICLE(ped, false)) then
+        disarung, holsterBlokir = true, false
+      elseif math.tointeger(N.GET_VEHICLE_PED_IS_TRYING_TO_ENTER(ped)) ~= 0
+          or ya(N.IS_PED_IN_PARACHUTE_FREE_FALL(ped)) or (math.tointeger(N.GET_PED_PARACHUTE_STATE(ped)) or -1) > 0 then
+        -- mau naik kendaraan / terjun payung: simpan senjata dulu (sama seperti versi FiveM)
+        local h = math.tointeger(N.GET_SELECTED_PED_WEAPON(ped))
+        if h and (h & 0xFFFFFFFF) ~= (HASH_TANPA_SENJATA & 0xFFFFFFFF) then
+          N.SET_CURRENT_PED_WEAPON(ped, HASH_TANPA_SENJATA, true)
+        end
+      elseif senjataHolster(ped) then
+        if disarung then
+          tarik(ped, polisi())
+          disarung = false
+        end
+      elseif not disarung then
+        simpan(ped, polisi())
+        disarung = true
+      end
+    end
+  end
+end)
+
+-- selama animasi tarik: tidak bisa menembak / membidik / memukul / ganti senjata
+CreateThread(function()
+  while true do
+    if holsterBlokir then
+      for _, c in ipairs({ 24, 25, 140, 141, 142, 23, 37 }) do N.DISABLE_CONTROL_ACTION(0, c, true) end
+      N.DISABLE_PLAYER_FIRING(N.PLAYER_ID(), true)
+      Wait(0)
+    else
+      Wait(100)
+    end
   end
 end)
