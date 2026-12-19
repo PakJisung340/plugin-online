@@ -12,7 +12,7 @@
 -- Isi (sama dengan config.lua / radialmenu.lua / commands.lua aslinya):
 --   Utama      : Pakaian, Animasi, Dokumen, Tagihan, ID Card, Kendaraan  (Telepon dan Inventory sengaja tidak dipakai)
 --   Kendaraan  : Rumah (= roda utama), Pindah kursi, Mesin, Pintu, Bagasi, Kap mesin
---   Pintu      : 4 pintu.   Kendaraan (dekat mobil): kunci (hanya kendaraan PRIBADI hasil beli dealer), bagasi.   ID Card: cek / tunjukkan KTP dan lisensi senjata
+--   Pintu      : 4 pintu.   Kendaraan (dekat mobil): kunci (hanya kendaraan PRIBADI hasil beli dealer), bagasi.   ID Card: cek / tunjukkan KTP, SIM, dan lisensi senjata (port jsfour-idcard)
 --   Pakaian    : lepas / pasang topi, kacamata, earphone, baju, celana, sepatu, topeng; "Pakaian" = pasang semua lagi
 --   Animasi    : 18 emote (perintah "e <nama>" milik dpemotes aslinya, di sini diputar langsung)
 --
@@ -361,6 +361,15 @@ local function kunci()
 end
 
 ---------------------------------------------------------------- aksi: kartu identitas
+-- Setara jsfour-idcard (users: firstname/lastname, dateofbirth, sex, height; user_licenses: drive / drive_bike / drive_truck / weapon).
+-- PS4 tidak punya database ESX, jadi: nama + ID dari ROLEPLAY, jenis kelamin dari model ped, sedangkan tanggal lahir dan
+-- tinggi badan dibuat DETERMINISTIK dari nama + ID (selalu sama untuk karakter yang sama, tanpa perlu disimpan).
+local function hashTeks(str)
+  local h = 5381
+  for i = 1, #str do h = (h * 33 + str:byte(i)) & 0x7FFFFFFF end
+  return h
+end
+
 local function dataSaya()
   local nama = (ROLEPLAY.nama and ROLEPLAY.nama()) or "Warga"
   local id = (ROLEPLAY.id and ROLEPLAY.id()) or 0
@@ -369,33 +378,66 @@ local function dataSaya()
   return tostring(nama), tostring(id), tostring(namaJob)
 end
 
+-- { lahir = "DD/MM/YYYY", kelamin = "Laki-laki" | "Perempuan", tinggi = "175 cm" }
+local function identitas(nama, id)
+  local perempuan = samaModel(N.GET_ENTITY_MODEL(me()), MP_F)
+  local h = hashTeks(nama .. "|" .. id)
+  local tahun, bulan, hari = 1970 + h % 33, 1 + (h // 33) % 12, 1 + (h // 400) % 28
+  local tinggi = (perempuan and 152 or 164) + (h // 11200) % 26
+  return {
+    lahir = string.format("%02d/%02d/%04d", hari, bulan, tahun),
+    kelamin = perempuan and "Perempuan" or "Laki-laki",
+    tinggi = tostring(tinggi) .. " cm",
+  }
+end
+
+-- kategori SIM (jsfour: drive = car, drive_bike = bike, drive_truck = truck). Mobil selalu; Motor kalau punya motor
+-- dari dealer (VEHICLESHOP.milik). Kategori truk belum dipakai (belum ada data lisensi truk di PS4).
+local function kategoriSim()
+  local daftar = { "Mobil" }
+  if VEHICLESHOP and VEHICLESHOP.milik and N.IS_THIS_MODEL_A_BIKE then
+    for _, k in ipairs(VEHICLESHOP.milik()) do
+      local m = math.tointeger(k.model)
+      if m and ya(N.IS_THIS_MODEL_A_BIKE(m & 0xFFFFFFFF)) then daftar[#daftar + 1] = "Motor"; break end
+    end
+  end
+  return table.concat(daftar, ", ")
+end
+
 local kartuAktif = false
 
--- jenis: "ktp" | "senjata". Tampil sampai O / X ditekan atau 7 detik.
+-- jenis: "ktp" | "sim" | "senjata". Tampil sampai O / X ditekan atau 7 detik.
 local function lihatKartu(jenis)
   if kartuAktif then return end
   kartuAktif = true
   local nama, id, job = dataSaya()
+  local d = identitas(nama, id)
   local mulai = GetGameTimer()
-  local W, H = 0.34, 0.36
-  local ktp = jenis == "ktp"
-  local latar = ktp and { 205, 228, 245 } or { 224, 205, 188 }
-  local judul = ktp and "KARTU TANDA PENDUDUK" or "LISENSI SENJATA API"
-  local baris
-  if ktp then
-    baris = { { "Nama", nama }, { "ID Warga", id }, { "Pekerjaan", job } }
+  local W = 0.34
+  local latar, warnaJudul, judul, baris
+  if jenis == "ktp" then
+    latar, warnaJudul, judul = { 205, 228, 245 }, { 200, 40, 40 }, "KARTU TANDA PENDUDUK"
+    baris = { { "Nama", nama }, { "ID Warga", id }, { "Tgl. lahir", d.lahir }, { "Kelamin", d.kelamin },
+              { "Tinggi", d.tinggi }, { "Pekerjaan", job } }
+  elseif jenis == "sim" then
+    latar, warnaJudul, judul = { 218, 236, 208 }, { 30, 120, 60 }, "SURAT IZIN MENGEMUDI"
+    baris = { { "Nama", nama }, { "ID Warga", id }, { "Tgl. lahir", d.lahir }, { "Kelamin", d.kelamin },
+              { "Tinggi", d.tinggi }, { "Kategori", kategoriSim() } }
   else
-    baris = { { "Nama", nama }, { "ID Warga", id }, { "Status", "Terdaftar" },
+    latar, warnaJudul, judul = { 224, 205, 188 }, { 200, 40, 40 }, "LISENSI SENJATA API"
+    baris = { { "Nama", nama }, { "ID Warga", id }, { "Tgl. lahir", d.lahir }, { "Status", "Terdaftar" },
               { "Maks. senjata", tostring((INVENTORY and INVENTORY.maksSenjata and INVENTORY.maksSenjata()) or 3) } }
   end
+  local LANGKAH = 0.055
+  local H = 0.105 + #baris * LANGKAH + 0.01
   while GetGameTimer() - mulai < 7000 and aktif() and not sekarat() do
     N.DISABLE_ALL_CONTROL_ACTIONS(0)
     rectC(0.5, 0.5, W + 0.006 / ASPECT, H + 0.012, 20, 20, 20, 230)
     rectC(0.5, 0.5, W, H, latar[1], latar[2], latar[3], 250)
-    rectC(0.5, 0.5 - H / 2 + 0.035, W, 0.07, 200, 40, 40, 255)
+    rectC(0.5, 0.5 - H / 2 + 0.035, W, 0.07, warnaJudul[1], warnaJudul[2], warnaJudul[3], 255)
     teksKartu(judul, 0.5, 0.5 - H / 2 + 0.012, 0.42, 255, 255, 255)
     for i, b in ipairs(baris) do
-      local y = 0.5 - H / 2 + 0.105 + (i - 1) * 0.065
+      local y = 0.5 - H / 2 + 0.09 + (i - 1) * LANGKAH
       teksKartu(b[1], 0.5 - W / 2 + 0.014, y, 0.34, 70, 70, 70, true)
       teksKartu(b[2], 0.5 - W / 2 + 0.115, y, 0.38, 15, 15, 15, true)
     end
@@ -420,8 +462,15 @@ local function tunjukkan(jenis)
   end
   if ROLEPLAY and ROLEPLAY.kirimChat then
     local aman = (nama:gsub("[^%w %-%.]", ""))
-    local isi = jenis == "ktp" and ("menunjukkan KTP: " .. aman .. ", ID " .. id .. ", " .. (job:gsub("[^%w %-%.]", "")))
-                              or ("menunjukkan lisensi senjata: " .. aman .. ", ID " .. id)
+    local lahir = identitas(nama, id).lahir
+    local isi
+    if jenis == "ktp" then
+      isi = "menunjukkan KTP: " .. aman .. ", ID " .. id .. ", lahir " .. lahir .. ", " .. (job:gsub("[^%w %-%.]", ""))
+    elseif jenis == "sim" then
+      isi = "menunjukkan SIM: " .. aman .. ", ID " .. id .. ", lahir " .. lahir .. ", " .. kategoriSim()
+    else
+      isi = "menunjukkan lisensi senjata: " .. aman .. ", ID " .. id .. ", lahir " .. lahir
+    end
     ROLEPLAY.kirimChat("b", isi:sub(1, 90))
     if OBROLAN and OBROLAN.tambah then OBROLAN.tambah("b", nama, isi:sub(1, 90)) end
   end
@@ -481,10 +530,12 @@ MENU.mobil = {
 
 MENU.idcard = {
   judul = "ID CARD",
-  ring = { { r = 0.27, tile = 0.15, item = {
+  ring = { { r = 0.30, tile = 0.15, item = {
     { ikon = "kembali",  nama = "Kembali",            kembali = true },
     { ikon = "cktp",     nama = "Lihat KTP",          aksi = function() lihatKartu("ktp") end },
     { ikon = "ktp",      nama = "Tunjukkan KTP",      aksi = function() tunjukkan("ktp") end },
+    { ikon = "csim",     nama = "Lihat SIM",          aksi = function() lihatKartu("sim") end },
+    { ikon = "sim",      nama = "Tunjukkan SIM",      aksi = function() tunjukkan("sim") end },
     { ikon = "csenjata", nama = "Lihat lisensi",      aksi = function() lihatKartu("senjata") end },
     { ikon = "senjata",  nama = "Tunjukkan lisensi",  aksi = function() tunjukkan("senjata") end },
   } } },
