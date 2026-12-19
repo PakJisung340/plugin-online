@@ -427,7 +427,7 @@ local function beriSenjata(kode, peluru, pesan)
 end
 
 ---------------------------------------------------------------- pesan dari teman (status)
-local sekaratTeman                 -- { x, y, z } pasien yang menunggu medis
+local sekaratDari = {}              -- id pemain -> { x, y, z, at }: pasien yang menunggu medis (banyak pemain)
 local tawaran                      -- tawaran untuk kita: { jenis = barang | rekrut | tagihan, at, ... }
 local meter                        -- taxi: { tarif, x, y, z }
 local penumpang = false            -- kita sedang naik taxi teman
@@ -464,9 +464,17 @@ end
 
 -- dipanggil kematian.lua: pemain sendiri mulai sekarat / pulih
 function JOB.kabar(apa, x, y, z)
-  if apa == "sekarat" then kabarkan(string.format("sekarat %d %d %d", math.floor(x + 0.5), math.floor(y + 0.5), math.floor(z + 0.5)))
-  elseif apa == "kritis" then kabarkan("kritis")
-  else kabarkan("pulih") end
+  -- sinyal darurat ke SEMUA pemain (hanya medis yang sedang duty yang bereaksi); "kritis" hanya ke yang berada di dekatku
+  if apa == "sekarat" then ROLEPLAY.kirimJob(string.format("sekarat %d %d %d", math.floor(x + 0.5), math.floor(y + 0.5), math.floor(z + 0.5)), "*")
+  elseif apa == "kritis" then ROLEPLAY.kirimJob("kritis", "~")
+  else ROLEPLAY.kirimJob("pulih", "*") end
+end
+
+-- pasien (sekarat) dari pemain terdekat, atau nil
+local function pasienDekat()
+  local id = ROLEPLAY.temanId and ROLEPLAY.temanId()
+  local p = id and sekaratDari[id]
+  if p and GetGameTimer() - (p.at or 0) < 600000 then return p end
 end
 
 local function perbaikiKendaraanku()
@@ -515,7 +523,7 @@ local function obati(level)
   kabarkan("heal_ok " .. level .. " " .. (perlu and "1" or "0"))
 end
 
-function JOB.pesan(isi)
+function JOB.pesan(isi, dari)
   if not aktif() then return end
   local t = {}
   for w in isi:gmatch("%S+") do t[#t + 1] = w end
@@ -523,7 +531,7 @@ function JOB.pesan(isi)
   if cmd == "sekarat" then
     local x, y, z = tonumber(t[2]), tonumber(t[3]), tonumber(t[4])
     if not (x and y and z) then return end
-    sekaratTeman = { x = x + 0.0, y = y + 0.0, z = z + 0.0 }
+    if dari then sekaratDari[dari] = { x = x + 0.0, y = y + 0.0, z = z + 0.0, at = GetGameTimer() } end
     if bekerja(3) then                                  -- sinyal dari pasien: hanya medis yang sedang duty
       hapusBlip(blipPasien)
       blipPasien = buatBlip(x + 0.0, y + 0.0, z + 0.0, 1, 1, "Pasien sekarat")
@@ -532,12 +540,12 @@ function JOB.pesan(isi)
       kabarkan("sinyal_diterima")
     end
   elseif cmd == "kritis" then
-    sekaratTeman = sekaratTeman or { x = 0.0, y = 0.0, z = 0.0 }   -- tanpa alarm; cukup supaya medis di dekatnya bisa menolong
+    if dari then sekaratDari[dari] = sekaratDari[dari] or { x = 0.0, y = 0.0, z = 0.0, at = GetGameTimer() } end   -- tanpa alarm; cukup supaya medis di dekatnya bisa menolong
   elseif cmd == "sinyal_diterima" then
     if KEMATIAN and KEMATIAN.sinyalDiterima then KEMATIAN.sinyalDiterima() end
   elseif cmd == "pulih" then
-    sekaratTeman = nil
-    hapusBlip(blipPasien); blipPasien = nil
+    if dari then sekaratDari[dari] = nil end
+    if next(sekaratDari) == nil then hapusBlip(blipPasien); blipPasien = nil end
   elseif cmd == "revive" then
     if KEMATIAN and KEMATIAN.tolong and KEMATIAN.tolong() then lapor("medis menolongmu") end
   elseif cmd == "heal" then
@@ -592,14 +600,14 @@ function JOB.pesan(isi)
     end
   elseif cmd == "jual" then
     local b = cariBarang(t[2])
-    if b and not tawaran then tawaran = { jenis = "barang", barang = b, at = GetGameTimer() } end
+    if b and not tawaran then tawaran = { jenis = "barang", barang = b, at = GetGameTimer(), dari = dari } end
   elseif cmd == "rekrut" then
     local id = angka(t[2], 99)
     local j = id and JOBS[id]
     if j then
       if state.job == id then kabarkan("rekrut_tolak 1")
       elseif tawaran then kabarkan("rekrut_tolak 2")
-      else tawaran = { jenis = "rekrut", job = j, at = GetGameTimer() } end
+      else tawaran = { jenis = "rekrut", job = j, at = GetGameTimer(), dari = dari } end
     end
   elseif cmd == "rekrut_ok" then
     lapor("temanmu menerima rekrutan")
@@ -609,7 +617,7 @@ function JOB.pesan(isi)
     local n = angka(t[2], 5000)
     if n and n > 0 then
       if tawaran then kabarkan("tagih_tolak 2")
-      else tawaran = { jenis = "tagihan", jumlah = n, at = GetGameTimer() } end
+      else tawaran = { jenis = "tagihan", jumlah = n, at = GetGameTimer(), dari = dari } end
     end
   elseif cmd == "tagih_ok" then
     local n = angka(t[2], 5000)
@@ -653,15 +661,16 @@ function JOB.pesan(isi)
     local n = angka(t[2], 5000)
     if n and n > 0 then JOB.tambahUang(n); lapor("tarif diterima\n+" .. rupiah(n)) end
   elseif PESAN_EKSTRA and PESAN_EKSTRA[cmd] then        -- pesan dari script lain (carry.lua, senjata.lua): PESAN_EKSTRA.<perintah>(t)
-    PESAN_EKSTRA[cmd](t)
+    PESAN_EKSTRA[cmd](t, dari)
   end
 end
 
 ---------------------------------------------------------------- aksi lapangan
 local function aksiMedis()
+  local sasaran = ROLEPLAY.temanId()
   local ok = progres("Menolong pasien...", 6000, "mini@cpr@char_a@cpr_str", "cpr_pumpchest")
-  if ok and dekatTeman(4.0) and sekaratTeman then
-    kabarkan("revive")
+  if ok and sasaran and ROLEPLAY.temanId() == sasaran and dekatTeman(4.0) and sekaratDari[sasaran] then
+    ROLEPLAY.kirimJob("revive", sasaran)
     JOB.tambahUang(UPAH_REVIVE)
     lapor("pasien ditolong\n+" .. rupiah(UPAH_REVIVE))
   end
@@ -669,9 +678,10 @@ end
 
 local function aksiObati(level)
   if not dekatTeman(4.0) then lapor("dekati pasien dulu"); return end
+  local sasaran = ROLEPLAY.temanId()
   if not progres(level == 2 and "Mengobati luka berat..." or "Mengobati luka ringan...", level == 2 and 7000 or 4000,
                  "amb@medic@standing@tendtodead@idle_a", "idle_a") then return end
-  if dekatTeman(5.0) then kabarkan("heal " .. level) end
+  if sasaran and ROLEPLAY.temanId() == sasaran and dekatTeman(5.0) then ROLEPLAY.kirimJob("heal " .. level, sasaran) end
 end
 
 local function kendaraanTerdekat()
@@ -856,7 +866,7 @@ function menuObjek(daftar)
       local h = N.GET_ENTITY_HEADING(ped)
       z = z - 0.9
       taruhObjek(kode, x, y, z, h)
-      kabarkan(string.format("objek %s %d %d %d %d", kode, bulat(x), bulat(y), bulat(z), math.floor(h + 0.5)))
+      ROLEPLAY.kirimJob(string.format("objek %s %d %d %d %d", kode, bulat(x), bulat(y), bulat(z), math.floor(h + 0.5)), "~")
     end }
   end
   item[#item + 1] = { "Hapus objek terdekat", function()
@@ -864,14 +874,14 @@ function menuObjek(daftar)
     local i = objekTerdekat(x, y, z, 5.0)
     if not i then lapor("tidak ada objek di dekatmu"); return end
     local o = objek[i]
-    kabarkan(string.format("objek_hapus %d %d %d", bulat(o.x), bulat(o.y), bulat(o.z)))
+    ROLEPLAY.kirimJob(string.format("objek_hapus %d %d %d", bulat(o.x), bulat(o.y), bulat(o.z)), "~")
     hapusObjek(i)
   end }
   item[#item + 1] = { "Hapus semua objek", function()
     local n = #objek
     local salin = {}
     for i, o in ipairs(objek) do salin[i] = { o.x, o.y, o.z } end
-    for _, c in ipairs(salin) do kabarkan(string.format("objek_hapus %d %d %d", bulat(c[1]), bulat(c[2]), bulat(c[3]))) end
+    for _, c in ipairs(salin) do ROLEPLAY.kirimJob(string.format("objek_hapus %d %d %d", bulat(c[1]), bulat(c[2]), bulat(c[3])), "~") end
     hapusSemuaObjek()
     lapor(n .. " objek dihapus")
   end }
@@ -924,7 +934,7 @@ end
 
 function menuMedis()
   local item = {}
-  if sekaratTeman then item[#item + 1] = { "Tolong pasien (revive)", function() aksiMedis() end } end
+  if pasienDekat() then item[#item + 1] = { "Tolong pasien (revive)", function() aksiMedis() end } end
   item[#item + 1] = { "Obati luka ringan", function() aksiObati(1) end }
   item[#item + 1] = { "Obati luka berat", function() aksiObati(2) end }
   item[#item + 1] = { "Masukkan ke ambulans", function() kePemainDekat("masuk_mobil", 8.0) end }
@@ -990,6 +1000,7 @@ end
 local function jawabTawaran(terima)
   local tw = tawaran
   tawaran = nil
+  local function kabarkan(msg) ROLEPLAY.kirimJob(msg, tw.dari) end    -- jawab ke pemain yang menawarkan
   if tw.jenis == "rekrut" then
     if terima then ambilJob(tw.job.id); kabarkan("rekrut_ok") else kabarkan("rekrut_tolak 0") end
     return
@@ -1135,7 +1146,7 @@ end
 local function tindakanLapangan()
   -- return label prompt, fungsi yang dijalankan saat SEGITIGA; nil kalau tidak ada aksi
   if bekerja(3) and dekatTeman(3.0) then
-    if sekaratTeman then return "[Segitiga] Tolong pasien", aksiMedis end
+    if pasienDekat() then return "[Segitiga] Tolong pasien", aksiMedis end
     return "[Segitiga] Menu medis", menuMedis
   end
   if bekerja(1) then
