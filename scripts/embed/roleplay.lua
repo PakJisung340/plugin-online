@@ -532,13 +532,16 @@ local PINTU_TOKO = {
   -- minimarket dan toko minuman
   "v_ilev_247door", "v_ilev_247door_r", "v_ilev_gasdoor", "v_ilev_gasdoor_r", "v_ilev_ml_door1",
   -- toko baju
-  "v_ilev_clothmiddoor", "v_ilev_ch_glassdoor",
+  "v_ilev_clothmiddoor", "v_ilev_ch_glassdoor", "v_ilev_cs_door", "v_ilev_cs_door01", "v_ilev_cs_door01_r",
+  "v_ilev_ch_glassdoor_r", "v_ilev_clothhighdoor", "v_ilev_clothlowdoor",
   -- pangkas rambut dan tato
-  "v_ilev_bs_door", "v_ilev_hd_door_l", "v_ilev_hd_door_r", "v_ilev_ta_door",
+  "v_ilev_bs_door", "v_ilev_hd_door_l", "v_ilev_hd_door_r", "v_ilev_ta_door", "v_ilev_ta_tatdoor",
   -- toko senjata
   "v_ilev_gc_door03", "v_ilev_gc_door04",
   -- bengkel
   "prop_com_ls_door_01", "v_ilev_carmod3door", "prop_id2_11_gdoor", "v_ilev_spraydoor", "lr_prop_supermod_door_01",
+  -- car dealer (Premium Deluxe Motorsport): pintu depan kiri dan kanan
+  "v_ilev_csr_door_l", "v_ilev_csr_door_r",
 }
 
 local function unlockShops()
