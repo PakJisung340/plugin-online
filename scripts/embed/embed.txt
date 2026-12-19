@@ -1,4 +1,5 @@
 # urutan muat (satu nama file per baris)
+rectbudget.lua
 watermark.lua
 notif.lua
 hud.lua
