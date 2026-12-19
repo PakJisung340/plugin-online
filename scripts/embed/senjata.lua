@@ -153,10 +153,10 @@ CreateThread(function()
   while true do
     if aktif() and ROLEPLAY.kirimJob then
       local now = GetGameTimer()
-      local teman = ROLEPLAY.teman() ~= nil
+      local teman = ROLEPLAY.semua and next(ROLEPLAY.semua()) ~= nil     -- ada pemain lain yang terlihat
       if teman and (maskSaya ~= terakhir or now - kirimAt >= KIRIM_ULANG_MS or not adaTeman) then
         terakhir, kirimAt = maskSaya, now
-        ROLEPLAY.kirimJob(string.format("senjata %x", maskSaya))
+        ROLEPLAY.kirimJob(string.format("senjata %x", maskSaya), "~")      -- ke semua pemain yang melihatku
       end
       adaTeman = teman
     else
@@ -166,29 +166,39 @@ CreateThread(function()
   end
 end)
 
----------------------------------------------------------------- senjata teman (ditempel ke ped teman di layarku)
-local maskTeman, maskTemanAt = nil, 0
+---------------------------------------------------------------- senjata pemain lain (ditempel ke ped mereka di layarku)
+local maskTeman = {}          -- id pemain -> { m = mask, at = waktu kabar terakhir }
 
 PESAN_EKSTRA = PESAN_EKSTRA or {}
-PESAN_EKSTRA.senjata = function(t)
+PESAN_EKSTRA.senjata = function(t, dari)
   local m = tonumber(t[2] or "", 16)
-  if m then maskTeman, maskTemanAt = m, GetGameTimer() end
+  if m and dari then maskTeman[dari] = { m = m, at = GetGameTimer() } end
 end
 
 CreateThread(function()
-  local s = buatSet()
+  local sets = {}           -- id pemain -> set prop senjata di pedmu
   while true do
-    local tp = aktif() and ROLEPLAY.pedTeman and ROLEPLAY.pedTeman() or nil
-    if tp and maskTeman and GetGameTimer() - maskTemanAt < KADALUARSA_MS then
-      local mau = {}
-      for i = 1, #SENJATA do
-        if (maskTeman >> (i - 1)) & 1 == 1 then mau[i] = true end
+    local semua = aktif() and ROLEPLAY.semua and ROLEPLAY.semua() or nil
+    local now = GetGameTimer()
+    if semua then
+      for id, P in pairs(semua) do
+        local tp = P.ped and ya(N.DOES_ENTITY_EXIST(P.ped)) and P.ped or nil
+        local info = maskTeman[id]
+        if tp and info and now - info.at < KADALUARSA_MS then
+          local mau = {}
+          for i = 1, #SENJATA do
+            if (info.m >> (i - 1)) & 1 == 1 then mau[i] = true end
+          end
+          sets[id] = sets[id] or buatSet()
+          selaraskan(sets[id], tp, mau)
+        elseif sets[id] then
+          bersihkan(sets[id])
+        end
       end
-      selaraskan(s, tp, mau)
-    else
-      bersihkan(s)
     end
-    if not (aktif() and ROLEPLAY.teman()) then maskTeman = nil end
+    for id, set in pairs(sets) do                       -- pemain sudah hilang: buang propnya
+      if not (semua and semua[id]) then bersihkan(set); sets[id] = nil; maskTeman[id] = nil end
+    end
     Wait(SIKLUS_MS)
   end
 end)
