@@ -15,7 +15,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SRC = os.path.join(ROOT, "assets", "items")
 OUT = os.path.join(ROOT, "scripts", "embed", "ikon_item.lua")
 
-UKURAN = {"s": (28, 20), "b": (44, 32)}      # sisi terpanjang (petak), jumlah warna. Makin besar = makin jelas tapi makin berat
+UKURAN = {"s": (36, 28), "b": (56, 40)}      # sisi terpanjang (petak), jumlah warna. Makin besar = makin jelas tapi makin berat
+TERANG_MIN = 105                              # rata-rata kecerahan minimal ikon (0-255): foto senjata yang gelap diangkat supaya terlihat di latar gelap
+ALPHA_GAMBAR = 80                             # piksel dengan alpha di bawah ini tidak digambar (sebelumnya 110: ujung tipis senjata ikut hilang)
 LATAR = (24, 30, 37)                          # warna tepi foto dicampur ke latar kotak inventory
 ALFABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/"
 
@@ -24,9 +26,31 @@ ALIAS = {"uang": "cash", "roti": "bread", "air": "water"}
 KODE = ["uang", "roti", "burger", "air", "soda"]
 KODE += [f[:-4] for f in sorted(os.listdir(SRC)) if f.startswith("WEAPON_") and f.endswith(".png")]
 
+def angkat_terang(rgb, a):
+    """Foto senjata hitam di latar gelap nyaris tak terlihat: kalau rata-rata kecerahan di bawah TERANG_MIN, angkat dengan gamma."""
+    import math
+    px, ap = rgb.load(), a.load()
+    tot = n = 0
+    for y in range(rgb.size[1]):
+        for x in range(rgb.size[0]):
+            if ap[x, y] > ALPHA_GAMBAR:
+                r, g, b = px[x, y]
+                tot += 0.299 * r + 0.587 * g + 0.114 * b
+                n += 1
+    if n == 0:
+        return rgb
+    rata = max(tot / n, 1.0)
+    if rata >= TERANG_MIN:
+        return rgb
+    gam = max(0.35, math.log(TERANG_MIN / 255.0) / math.log(rata / 255.0))
+    lut = [int(round(255 * (i / 255.0) ** gam)) for i in range(256)]
+    out = rgb.point(lut * 3)
+    out.paste(Image.new("RGB", rgb.size, LATAR), (0, 0), a.point(lambda v: 255 if v <= ALPHA_GAMBAR else 0))
+    return out
+
 def konversi(nama_file, sisi, ncol):
     im = Image.open(os.path.join(SRC, nama_file + ".png")).convert("RGBA")
-    bb = im.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox()
+    bb = im.getchannel("A").point(lambda a: 255 if a > 24 else 0).getbbox()
     im = im.crop(bb)
     w, h = im.size
     s = sisi / max(w, h)
@@ -35,10 +59,11 @@ def konversi(nama_file, sisi, ncol):
     a = im.getchannel("A")
     rgb = Image.new("RGB", im.size, LATAR)
     rgb.paste(im, (0, 0), a)
+    rgb = angkat_terang(rgb, a)
     q = rgb.quantize(ncol, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
     pal = q.getpalette()[:ncol * 3]
     px, ap = q.load(), a.load()
-    g = [[px[x, y] if ap[x, y] > 110 else -1 for x in range(nw)] for y in range(nh)]
+    g = [[px[x, y] if ap[x, y] > ALPHA_GAMBAR else -1 for x in range(nw)] for y in range(nh)]
     pakai = [[False] * nw for _ in range(nh)]
     data = []
     for y in range(nh):
