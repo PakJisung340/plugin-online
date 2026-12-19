@@ -10,6 +10,7 @@
  */
 #include "net.h"
 #include "platform.h"
+#include "voice.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -106,8 +107,17 @@ int net_recv(void *buf, size_t max, char *from_ip, size_t from_cap)
     long r;
     if (g_sock < 0) return -1;
     memset(&from, 0, sizeof from);
-    r = shv_s_recvfrom(g_sock, buf, max, SHV_MSG_DONTWAIT, &from, &fl);
-    if (r <= 0) return 0;                       /* kosong (EAGAIN/timeout) */
+    for (int n = 0;; n++) {
+        fl = sizeof from;
+        r = shv_s_recvfrom(g_sock, buf, max, SHV_MSG_DONTWAIT, &from, &fl);
+        if (r <= 0) return 0;                   /* kosong (EAGAIN/timeout) */
+        if (r >= 7 && memcmp(buf, "MABAR1M", 7) == 0) {
+            voice_terima((const uint8_t *)buf, (int)r);
+            if (n >= 16) return 0;              /* terlalu banyak paket suara beruntun: sisanya di panggilan berikutnya */
+            continue;
+        }
+        break;                                  /* paket biasa: serahkan ke Lua */
+    }
     g_recv++;
     if (from_ip && from_cap >= 16)
         snprintf(from_ip, from_cap, "%u.%u.%u.%u", from.addr[0], from.addr[1], from.addr[2], from.addr[3]);
