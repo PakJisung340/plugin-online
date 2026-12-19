@@ -19,6 +19,7 @@ vehicleshop.lua
 garasi.lua
 mobil_dunia.lua
 pvp.lua
+suara_bawaan.lua
 resource.lua
 jisung_admin.lua
 carry.lua
