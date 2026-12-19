@@ -472,7 +472,31 @@ end
 local KARTU_W = 0.30
 local KARTU_H = KARTU_W * 272 / 457 * ASPECT
 
+-- Mode HD: gambar kartu asli (457x272) dipasang sebagai texture dictionary "kartu_id" (idcard / license / firearm),
+-- digambar dengan DRAW_SPRITE (tidak memakan jatah ~400 DRAW_RECT per frame). Cara membuatnya: tools/buat_tekstur_kartu.py.
+-- Kalau dictionary belum terpasang di game, otomatis jatuh kembali ke kotak warna (ikon_kartu.lua).
+local DICT_KARTU = "kartu_id"
+local spriteKartu = nil          -- nil = belum dicoba, true = siap, false = tidak ada
+local versiDlcDicoba = -1          -- UNDUH_DLC.versi saat terakhir dicoba: dicoba lagi kalau ada paket DLC baru terpasang
+local function siapkanSprite()
+  local vd = UNDUH_DLC and UNDUH_DLC.versi or 0
+  if spriteKartu ~= nil and (spriteKartu or vd == versiDlcDicoba) then return spriteKartu end
+  versiDlcDicoba = vd
+  spriteKartu = false
+  N.REQUEST_STREAMED_TEXTURE_DICT(DICT_KARTU, false)
+  local t = GetGameTimer()
+  while GetGameTimer() - t < 1500 do
+    if N.HAS_STREAMED_TEXTURE_DICT_LOADED(DICT_KARTU) then spriteKartu = true break end
+    Wait(0)
+  end
+  return spriteKartu
+end
+
 local function gambarKartu(nama, kiri, atas)
+  if spriteKartu then
+    N.DRAW_SPRITE(DICT_KARTU, nama, kiri + KARTU_W / 2, atas + KARTU_H / 2, KARTU_W, KARTU_H, 0.0, 255, 255, 255, 255)
+    return
+  end
   local k = muatKartu(nama)
   if not k then return end
   local sx, sy = KARTU_W / k[1], KARTU_H / k[2]
@@ -510,6 +534,7 @@ local function lihatKartu(jenis, data)
     d = identitas(nama, id)
     daftarLisensi = kategoriDaftar()
   end
+  siapkanSprite()
   local mulai = GetGameTimer()
   local kiri, atas = 0.5 - KARTU_W / 2, 0.5 - KARTU_H / 2
   local gambar = jenis == "ktp" and "idcard" or (jenis == "sim" and "license" or "firearm")
@@ -525,7 +550,9 @@ local function lihatKartu(jenis, data)
     rectC(0.5, 0.5, KARTU_W + 0.006 / ASPECT, KARTU_H + 0.012, 20, 20, 20, 160)   -- bayangan tipis
     gambarKartu(gambar, kiri, atas)
     local function T(str, px, py, uk, w, f, c) teksPx(str, kiri, atas, px, py, uk, w, f, c) end
-    if jenis == "ktp" then
+    if spriteKartu then
+      -- teks tetap sudah ada pada gambar HD; hanya data pemilik yang digambar
+    elseif jenis == "ktp" then
       T("KARTU TANDA PENDUDUK", 225, 4, 17, HIT, 4, true)
       T("INDONESIA", 225, 20, 17, HIT, 4, true)
       T("TANGGAL LAHIR", 144, 97, 10, HIT); T("KELAMIN", 232, 97, 10, HIT); T("TINGGI", 291, 97, 10, HIT)
