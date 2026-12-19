@@ -68,6 +68,8 @@ function ROLEPLAY.kirim(cmd) ROLEPLAY.kirimKe("*", cmd) end
 function ROLEPLAY.kick(target) if aktif then native.udp_send(MAGIC .. "X" .. idPemain .. (target and (" " .. target) or "")) end end
 
 -- daftar pemain online (khusus admin): { {id=, nama=, x=, y=, z=}, ... }, diisi balasan relay
+local nomorSaya = nil                      -- nomor ID di kota milikku (dari server, urut dari 1)
+function ROLEPLAY.nomor() return nomorSaya end
 local daftarPemain, versiDaftar = {}, 0
 function ROLEPLAY.daftar() return daftarPemain end
 function ROLEPLAY.versiDaftar() return versiDaftar end
@@ -207,9 +209,9 @@ local function receive(now, maxPkt)
     if jenis == MAGIC .. "P" then
       local baru = {}
       for baris in d:sub(8):gmatch("[^\n]+") do
-        local id, nama, x, y, z = baris:match("^(%x+)|([^|]*)|(%-?[%d%.]+)|(%-?[%d%.]+)|(%-?[%d%.]+)$")
+        local id, nama, x, y, z, no = baris:match("^(%x+)|([^|]*)|(%-?[%d%.]+)|(%-?[%d%.]+)|(%-?[%d%.]+)|?(%d*)$")
         if id and tonumber(x) and tonumber(y) and tonumber(z) then
-          baru[#baru + 1] = { id = id, nama = nama ~= "" and nama or "Warga", x = tonumber(x), y = tonumber(y), z = tonumber(z) }
+          baru[#baru + 1] = { id = id, nama = nama ~= "" and nama or "Warga", x = tonumber(x), y = tonumber(y), z = tonumber(z), no = tonumber(no) }
         end
       end
       daftarPemain, versiDaftar = baru, versiDaftar + 1
@@ -217,10 +219,12 @@ local function receive(now, maxPkt)
     if jenis == MAGIC .. "B" then
       local baru = {}
       for baris in d:sub(8):gmatch("[^\n]+") do
-        local id, nama, job, duty, ping = baris:match("^(%x+)|([^|]*)|(%d+)|([01])|(%-?%d+)$")
+        local sendiri = baris:match("^#(%d+)$")
+        if sendiri then nomorSaya = tonumber(sendiri) end
+        local id, nama, job, duty, ping, no = baris:match("^(%x+)|([^|]*)|(%d+)|([01])|(%-?%d+)|?(%d*)$")
         if id then
           baru[#baru + 1] = { id = id, nama = nama ~= "" and nama or "Warga", job = tonumber(job), duty = duty == "1",
-                              ping = tonumber(ping) >= 0 and tonumber(ping) or nil }
+                              ping = tonumber(ping) >= 0 and tonumber(ping) or nil, no = tonumber(no) }
         end
       end
       papanPemain, versiPapan = baru, versiPapan + 1
@@ -296,7 +300,7 @@ local function updateRemote(now)
     protect(ped)
     N.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(ped, true)
     dressFreemode(ped, r.model)
-    friendBlip = N.ADD_BLIP_FOR_ENTITY(ped)
+    -- tidak ada blip (ikon merah) untuk pemain lain
     N.SET_MODEL_AS_NO_LONGER_NEEDED(r.model)
   end
 
