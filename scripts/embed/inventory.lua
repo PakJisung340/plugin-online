@@ -48,6 +48,21 @@ local DAFTAR = {
   { kode = "soda",   nama = "Soda",        berat = 0.5, lapar = 5,  haus = 30, minum = true,  ket = "Segar, sedikit mengenyangkan" },
 }
 
+-- Bahan kerja dari pekerjaan.lua (port esx_jobs): disimpan di inventory seperti makanan, tapi tidak bisa dimakan / dipakai.
+-- Kode harus huruf kecil / angka saja (dipakai sebagai baris "inv_<kode>" di database PC).
+for _, b in ipairs({
+  { "kayu", "Kayu", 0.3 }, { "kayupotong", "Kayu Potong", 0.3 }, { "papan", "Paket Papan", 0.05 },
+  { "ikan", "Ikan", 0.05 },
+  { "batu", "Batu", 0.15 }, { "batucuci", "Batu Cuci", 0.15 }, { "tembaga", "Tembaga", 0.05 }, { "besi", "Besi", 0.05 },
+  { "emas", "Emas", 0.05 }, { "berlian", "Berlian", 0.02 },
+  { "minyak", "Minyak Mentah", 0.25 }, { "minyaksuling", "Minyak Suling", 0.25 }, { "bensin", "Bensin", 0.25 },
+  { "wol", "Wol", 0.1 }, { "kain", "Kain", 0.05 }, { "pakaian", "Pakaian", 0.1 },
+  { "ayamhidup", "Ayam Hidup", 0.3 }, { "ayampotong", "Ayam Potong", 0.3 }, { "ayamkemas", "Ayam Kemasan", 0.05 },
+}) do
+  DAFTAR[#DAFTAR + 1] = { kode = b[1], nama = b[2], berat = b[3], lapar = 0, haus = 0, minum = false, bahan = true,
+                          ket = "Bahan kerja (tidak bisa dipakai)" }
+end
+
 -- senjata yang dikenali (sama dengan daftar di senjata.lua). { kode game, nama tampil }
 local SENJATA = {
   { "WEAPON_PISTOL", "Pistol" }, { "WEAPON_COMBATPISTOL", "Combat Pistol" }, { "WEAPON_APPISTOL", "AP Pistol" },
@@ -385,7 +400,7 @@ local function gambar(daftar)
       teks(string.format("BERAT   %.1f KG (SATUAN)", it.berat), kanan + 0.012, y, 0.32, 230)
       if it.lapar > 0 then teks("KENYANG   +" .. it.lapar, kanan + 0.012, y + 0.034, 0.32, 251, 140, 0) end
       if it.haus > 0 then teks("HAUS   +" .. it.haus, kanan + 0.012, y + 0.068, 0.32, 30, 136, 229) end
-      teks("KOTAK: pakai     R1: beri ke teman", kanan + 0.012, y + 0.110, 0.26, 190)
+      teks(it.ref and it.ref.bahan and "BAHAN KERJA     R1: beri ke teman" or "KOTAK: pakai     R1: beri ke teman", kanan + 0.012, y + 0.110, 0.26, 190)
     end
   end
 
@@ -433,6 +448,7 @@ end
 
 local function pakaiMakanan(it)
   if sibuk or (stok[it.kode] or 0) < 1 then return end
+  if it.bahan then notif(it.nama .. " adalah bahan kerja\ntidak bisa dipakai"); return end
   if STATUS then
     local penuh = (it.lapar <= 0 or STATUS.lapar >= 95) and (it.haus <= 0 or STATUS.haus >= 95)
     if penuh then notif(it.minum and "kamu belum haus" or "kamu masih kenyang"); return end
