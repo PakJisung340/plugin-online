@@ -24,4 +24,5 @@ carry.lua
 senjata.lua
 taser.lua
 ikon_menu.lua
+ikon_kartu.lua
 lucky_menu.lua
