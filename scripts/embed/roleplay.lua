@@ -48,7 +48,10 @@ local invAwal, invNow                         -- inventory {kode=jumlah}: dari d
 local bankAwal, bankNow                       -- saldo bank (angka): dari database PC / nilai terakhir (diatur bank.lua)
 local idPemain
 ROLEPLAY = { admin = false }                     -- jembatan ke jisung_admin.lua
-function ROLEPLAY.aktif() return aktif end
+-- Selama keluar sesi (keStoryMode) script lain TETAP melihat aktif() = true, jadi pembersihan mereka tidak jalan:
+-- dunia dimuat ulang oleh save, dan log menunjukkan game mati saat pembersihan itu berjalan (langkah 5).
+local sedangKeluar = false
+function ROLEPLAY.aktif() return aktif or sedangKeluar end
 local pingMs, pingKirim, mulaiMain = nil, nil, nil   -- ping server (perkiraan), waktu kirim "L" terakhir, waktu masuk Roleplay
 function ROLEPLAY.id() return idPemain end
 function ROLEPLAY.nama() return namaPemain end
@@ -1119,7 +1122,8 @@ local function keStoryMode()
   log("roleplay: " .. alasan:gsub("\n", " ") .. ", kembali ke story mode")
   langkah("1 lapor ke relay")
   if idPemain then pcall(native.udp_send, MAGIC .. (afk and "F" or "Z") .. idPemain) end   -- relay melepas slot dan memberi tahu teman
-  aktif = false                              -- hentikan semua aturan roleplay (script lain ikut berhenti lewat aktif())
+  aktif = false                              -- hentikan loop milik roleplay.lua sendiri
+  sedangKeluar = true                        -- script lain masih melihat aktif() = true (tidak membersihkan apa pun)
   langkah("2 mic dan radio")
   pcall(native.micaktif, false)
   pcall(function() N.SET_USER_RADIO_CONTROL_ENABLED(true) end)
@@ -1134,9 +1138,9 @@ local function keStoryMode()
   end)
   pcall(native.udp_close)
   pcall(native.notify, "roleplay: " .. alasan .. "\nkembali ke story mode")
-  -- beri waktu script lain (kematian, job, dll) melihat aktif() = false dan membersihkan entity/blip miliknya
-  langkah("5 tunggu script lain bersih-bersih")
-  Wait(1500)
+  -- script lain sengaja TIDAK dibiarkan membersihkan: save yang dimuat ulang mengganti seluruh dunia
+  langkah("5 jeda singkat (script lain tidak membersihkan)")
+  Wait(300)
   langkah("6 fade out")
   pcall(function() N.DO_SCREEN_FADE_OUT(1000) end)
   Wait(1500)
@@ -1148,6 +1152,7 @@ local function keStoryMode()
   langkah("8 hasil muat save: ok=" .. tostring(ok) .. " hasil=" .. tostring(hasil))
   if not ok or not hasil then
     if __bekukan then __bekukan(0) end
+    sedangKeluar = false                     -- tetap di sesi ini: biarkan script lain membersihkan seperti biasa
     pcall(function() N.DO_SCREEN_FADE_IN(800) end)
     log("roleplay: gagal memuat save")
     pcall(native.notify, "roleplay: gagal memuat save\ntutup lalu buka lagi gamenya")
