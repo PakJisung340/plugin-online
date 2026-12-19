@@ -19,6 +19,9 @@ local function sekarat() return KEMATIAN ~= nil and KEMATIAN.sekarat end
 local tersetrum = false
 local tahap, berakhirAt = 0, 0    -- tahap 0 = normal, 1 = menunggu layar kusam, 2 = layar kusam
 
+TASER = {}
+function TASER.tersetrum() return tersetrum end     -- dipakai gerak.lua: pemain lain melihat karakterku jatuh saat tersetrum
+
 local function bersihkanEfek()
   N.CLEAR_TIMECYCLE_MODIFIER()
   N.STOP_GAMEPLAY_CAM_SHAKING(true)
