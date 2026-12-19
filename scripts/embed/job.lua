@@ -118,6 +118,24 @@ local WARUNG = {
   { x = 25.7,   y = -1347.3, z = 29.5 },   -- 24/7 Strawberry
   { x = -47.0,  y = -1757.5, z = 29.4 },   -- LTD Grove Street
   { x = -707.5, y = -914.3,  z = 19.2 },   -- LTD Little Seoul
+  -- warung lain di peta GTA V (blip + lingkaran beli sama seperti tiga di atas)
+  { x = 373.9,   y = 325.9,   z = 103.6 },  -- 24/7 Vinewood (Clinton Ave)
+  { x = 2557.5,  y = 382.3,   z = 108.6 },  -- 24/7 Tataviam (Palomino Fwy)
+  { x = -3038.9, y = 585.95,  z = 7.9 },    -- LTD Chumash
+  { x = -3241.9, y = 1001.5,  z = 12.8 },   -- 24/7 Chumash
+  { x = 547.4,   y = 2671.7,  z = 42.2 },   -- 24/7 Harmony
+  { x = 1961.5,  y = 3740.7,  z = 32.3 },   -- 24/7 Sandy Shores
+  { x = 2678.9,  y = 3280.7,  z = 55.2 },   -- 24/7 Grand Senora (Senora Fwy)
+  { x = 1729.2,  y = 6414.1,  z = 35.0 },   -- 24/7 Mount Chiliad (Paleto)
+  { x = 1135.8,  y = -982.3,  z = 46.4 },   -- Rob's Liquor El Rancho
+  { x = -1222.9, y = -907.0,  z = 12.3 },   -- Rob's Liquor Vespucci
+  { x = -1487.6, y = -379.1,  z = 40.2 },   -- Rob's Liquor Morningwood
+  { x = -2968.2, y = 390.9,   z = 15.0 },   -- Rob's Liquor Great Ocean Hwy
+  { x = 1165.3,  y = 2709.4,  z = 38.2 },   -- Rob's Liquor Route 68
+  { x = 1392.6,  y = 3604.7,  z = 34.98 },  -- Liquor Ace Sandy Shores
+  { x = -1820.5, y = 792.5,   z = 138.1 },  -- LTD Richman Glen
+  { x = 1698.4,  y = 4924.4,  z = 42.06 },  -- LTD Grapeseed
+  { x = 1163.4,  y = -323.8,  z = 69.2 },   -- LTD Mirror Park
 }
 
 local BARANG = {   -- yang dijual pedagang ke teman dan di warung
