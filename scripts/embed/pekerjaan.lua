@@ -23,6 +23,14 @@
 
 local N = Native
 
+-- REMOVE_BLIP menerima POINTER ke handle blip (Blip*), bukan nilainya. Memberi angka handle langsung = game membaca alamat memori
+-- sembarang dan crash (terjadi saat ganti job: blip job lama dihapus). Sama seperti DELETE_VEHICLE: handle di-poke ke buffer dulu.
+local bufBlipHapus = native.alloc(4)
+local function hapusBlipAman(b)
+  native.poke(bufBlipHapus, "i32", b)
+  N.REMOVE_BLIP(bufBlipHapus)
+end
+
 ---------------------------------------------------------------- pengaturan
 local JARAK_GAMBAR = 120.0       -- zona digambar dalam jarak ini
 local JARAK_ANTAR  = 25.0        -- kendaraan kerja harus sedekat ini dari titik antar (di luar radius zona)
@@ -671,7 +679,7 @@ end
 
 local function hapusBlipJob()
   for _, b in ipairs(blipsJob) do
-    if b and ya(N.DOES_BLIP_EXIST(b)) then N.REMOVE_BLIP(b) end
+    if b and ya(N.DOES_BLIP_EXIST(b)) then hapusBlipAman(b) end
     if b and BLIP_AMAN then BLIP_AMAN[b] = nil end
   end
   blipsJob, blipUntuk = {}, nil
