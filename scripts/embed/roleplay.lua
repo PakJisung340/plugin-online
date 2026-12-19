@@ -261,7 +261,7 @@ local function receive(now, maxPkt)
     if not d then return end
     if d:sub(1, 6) == MAGIC then lastServer = now end   -- balasan apa pun = server hidup
     -- ping server: selisih kirim "L" sampai balasan pertama yang bukan posisi teman
-    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" and d:sub(1, 7) ~= MAGIC .. "U" and d:sub(1, 7) ~= MAGIC .. "d" and d:sub(1, 7) ~= MAGIC .. "k" and d:sub(1, 7) ~= MAGIC .. "b" then
+    if pingKirim and d:sub(1, 6) == MAGIC and d:sub(1, 7) ~= MAGIC .. "S" and d:sub(1, 7) ~= MAGIC .. "P" and d:sub(1, 7) ~= MAGIC .. "V" and d:sub(1, 7) ~= MAGIC .. "G" and d:sub(1, 7) ~= MAGIC .. "R" and d:sub(1, 7) ~= MAGIC .. "f" and d:sub(1, 7) ~= MAGIC .. "B" and d:sub(1, 7) ~= MAGIC .. "T" and d:sub(1, 7) ~= MAGIC .. "U" and d:sub(1, 7) ~= MAGIC .. "d" and d:sub(1, 7) ~= MAGIC .. "k" and d:sub(1, 7) ~= MAGIC .. "b" then
       pingMs = now - pingKirim; pingKirim = nil
     end
     local jenis = d:sub(1, 7)
@@ -335,6 +335,7 @@ local function receive(now, maxPkt)
       end
     end
     if jenis == MAGIC .. "R" and RESOURCE and RESOURCE.paket then RESOURCE.paket(d:sub(8)) end   -- potongan resource server
+    if jenis == MAGIC .. "f" and UNDUH_DLC and UNDUH_DLC.paket then UNDUH_DLC.paket(d:sub(8)) end   -- potongan file DLC dari server
     if #d == SIZE_IN and d:sub(1, 7) == MAGIC .. "S" then
       local _, id, m, x, y, z, h, vx, vy, vz, vm, rx, ry, rz = string.unpack(FMT_IN, d)
       local P = ambilPemain(id)
@@ -1238,6 +1239,7 @@ end
 
 -- pesan job ke teman (medis, borgol, bayar, dst). Relay meneruskannya apa adanya.
 function ROLEPLAY.kirimResource(nomor) if aktif then native.udp_send(MAGIC .. "R" .. nomor) end end
+function ROLEPLAY.kirimFile(nama, nomor) if aktif then native.udp_send(MAGIC .. "f" .. nama .. " " .. nomor) end end
 function ROLEPLAY.kirimGerak(payload) if aktif and idPemain then native.udp_send(MAGIC .. "G" .. idPemain .. " " .. payload) end end
 -- laporan mobil pribadi (parkir / dikendarai / dihapus) ke relay; dipakai mobil_dunia.lua
 -- damage ke pemain lain "<id korban> <p|v> <a> <b> <c>" dan kondisi mobil yang kusetir "<mesin> <bodi> <tangki>"; dipakai pvp.lua
