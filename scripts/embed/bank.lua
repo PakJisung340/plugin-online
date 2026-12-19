@@ -3,7 +3,7 @@
 -- digambar dengan DRAW_RECT + teks bawaan game karena PS4 tidak punya NUI/HTML. Lokasi ATM dan bank diambil dari resource
 -- aslinya. Pengganti ATM/toko bawaan GTA (yang dimatikan di roleplay.lua).
 --
--- Cara pakai: berdiri di dekat ATM (lingkaran hijau; semua prop ATM di peta ikut terdeteksi) atau loket bank (lingkaran biru, ikon Bank di peta), tekan D-pad KANAN.
+-- Cara pakai: berdiri di dekat ATM (semua prop ATM di peta ikut terdeteksi) atau loket bank (ikon Bank di peta), tekan D-pad KANAN.
 --   Layar sidik jari: X memindai, O keluar.
 --   Menu utama: atas/bawah pilih Deposit / Withdraw / Transfer, X ok, O keluar.
 --   Setor / tarik / transfer: atas/bawah pindah (Back, kolom jumlah, Confirm), kiri/kanan jumlah cepat,
@@ -18,7 +18,7 @@ local N = Native
 ---------------------------------------------------------------- pengaturan
 local RADIUS_ATM   = 1.6
 local RADIUS_BANK  = 2.2
-local TAMPIL_JARAK = 14.0     -- lingkaran penanda digambar kalau sedekat ini
+local TAMPIL_JARAK = 14.0     -- titik ATM / bank dianggap "dekat" kalau sedekat ini (tanpa marker)
 local BATAS_UANG   = 100000000
 local PILIHAN      = { 100, 500, 1000, 5000, 10000, 50000 }   -- jumlah cepat di menu setor / tarik / transfer
 local TUNGGU_TF_MS = 6000     -- transfer dibatalkan dan dikembalikan kalau teman tidak membalas selama ini
@@ -812,8 +812,6 @@ local function titikDekat()
     local dx, dy = x - p[1], y - p[2]
     local d2 = dx * dx + dy * dy
     if d2 < TAMPIL_JARAK * TAMPIL_JARAK then
-      N.DRAW_MARKER(1, p[1], p[2], p[3] - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.8, 1.8, 0.6, 80, 140, 255, 110,
-        false, false, 2, false, nil, nil, false)
       if d2 < RADIUS_BANK * RADIUS_BANK and math.abs(z - p[3]) < 3.0 then dekat = "BANK" end
     end
   end
@@ -821,8 +819,6 @@ local function titikDekat()
     local dx, dy = x - p[1], y - p[2]
     local d2 = dx * dx + dy * dy
     if d2 < TAMPIL_JARAK * TAMPIL_JARAK then
-      N.DRAW_MARKER(1, p[1], p[2], p[3] - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7, 0.7, 0.5, 90, 220, 110, 110,
-        false, false, 2, false, nil, nil, false)
       if d2 < RADIUS_ATM * RADIUS_ATM and math.abs(z - p[3]) < 2.0 then dekat = dekat or "ATM" end
     end
   end
@@ -830,11 +826,6 @@ local function titikDekat()
   for _, p in ipairs(atmProp) do
     local dx, dy = x - p[1], y - p[2]
     local d = math.sqrt(dx * dx + dy * dy)
-    if not p[4] and d > 0.01 then               -- lingkaran digeser 0.7 m ke arah pemain supaya tidak tertutup badan ATM
-      local k = math.min(0.7, d) / d
-      N.DRAW_MARKER(1, p[1] + dx * k, p[2] + dy * k, z - 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7, 0.7, 0.5, 90, 220, 110, 110,
-        false, false, 2, false, nil, nil, false)
-    end
     if d < RADIUS_PROP and math.abs(z - p[3]) < 2.5 then dekat = dekat or "ATM" end
   end
   return dekat
