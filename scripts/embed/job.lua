@@ -30,6 +30,14 @@
 
 local N = Native
 
+-- REMOVE_BLIP menerima POINTER ke handle blip (Blip*), bukan nilainya. Memberi angka handle langsung = game membaca alamat memori
+-- sembarang dan crash (terjadi saat ganti job: blip job lama dihapus). Sama seperti DELETE_VEHICLE: handle di-poke ke buffer dulu.
+local bufBlipHapus = native.alloc(4)
+local function hapusBlipAman(b)
+  native.poke(bufBlipHapus, "i32", b)
+  N.REMOVE_BLIP(bufBlipHapus)
+end
+
 ---------------------------------------------------------------- pengaturan
 local START_UANG     = 500        -- uang pemain baru
 local GAJI_MS        = 600000     -- gaji dibayar tiap ini selama duty (10 menit)
@@ -275,7 +283,7 @@ local function buatBlip(x, y, z, sprite, warna, nama)
 end
 
 local function hapusBlip(b)
-  if b and ya(N.DOES_BLIP_EXIST(b)) then N.REMOVE_BLIP(b) end
+  if b and ya(N.DOES_BLIP_EXIST(b)) then hapusBlipAman(b) end
   if b then BLIP_AMAN[b] = nil end
 end
 
